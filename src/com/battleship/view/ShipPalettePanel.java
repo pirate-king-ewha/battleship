@@ -1,16 +1,20 @@
 package com.battleship.view;
+import battleShip_Enums.Direction;
+
 import javax.swing.*;
 import java.awt.*;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import battleShip_Enums.ShipType;
 
 public class ShipPalettePanel extends JPanel {
-    private String selectedShipType = "BATTLESHIP";
-    private boolean isHorizontal = true;
+    private ShipType selectedShipType = ShipType.BATTLESHIP;
+    private Direction currentDirection = Direction.HORIZONTAL;
 
     // Counters of remaining ships according to specification (10 total)
-    private final Map<String, Integer> shipCounts = new HashMap<>();
-    private final Map<String, JButton> shipButtons = new HashMap<>();
+    private final Map<ShipType, Integer> shipCounts = new LinkedHashMap<>();
+    private final Map<ShipType, JButton> shipButtons = new LinkedHashMap<>();
 
     private JButton rotateButton;
     private JButton resetButton;
@@ -25,10 +29,10 @@ public class ShipPalettePanel extends JPanel {
 
         // Top: Ship selection buttons
         JPanel shipsPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 5));
-        addShipButton(shipsPanel, "BATTLESHIP", "Battleship (4)", 4);
-        addShipButton(shipsPanel, "CRUISER", "Cruiser (3)", 3);
-        addShipButton(shipsPanel, "DESTROYER", "Destroyer (2)", 2);
-        addShipButton(shipsPanel, "SUBMARINE", "Submarine (1)", 1);
+        addShipButton(shipsPanel, ShipType.BATTLESHIP, "Battleship (4)");
+        addShipButton(shipsPanel, ShipType.CRUISER, "Cruiser (3)");
+        addShipButton(shipsPanel, ShipType.DESTROYER, "Destroyer (2)");
+        addShipButton(shipsPanel, ShipType.SUBMARINE, "Submarine (1)");
 
         // Bottom: Controls (Turn, Reset, Ready)
         JPanel controlsPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 15, 5));
@@ -65,13 +69,13 @@ public class ShipPalettePanel extends JPanel {
     }
 
     private void initCounts() {
-        shipCounts.put("BATTLESHIP", 1);
-        shipCounts.put("CRUISER", 2);
-        shipCounts.put("DESTROYER", 3);
-        shipCounts.put("SUBMARINE", 4);
+    	shipCounts.put(ShipType.BATTLESHIP, 1);
+        shipCounts.put(ShipType.CRUISER, 2);
+        shipCounts.put(ShipType.DESTROYER, 3);
+        shipCounts.put(ShipType.SUBMARINE, 4);
     }
 
-    private void addShipButton(JPanel panel, String type, String label, int size) {
+    private void addShipButton(JPanel panel, ShipType type, String label) {
         JButton btn = new JButton(label + " [x" + shipCounts.get(type) + "]");
         btn.addActionListener(e -> {
             if (shipCounts.get(type) > 0) {
@@ -84,20 +88,20 @@ public class ShipPalettePanel extends JPanel {
     }
 
     private void toggleDirection() {
-        isHorizontal = !isHorizontal;
-        rotateButton.setText(isHorizontal ? "Direction: HORIZONTAL" : "Direction: VERTICAL");
+    	currentDirection = (currentDirection == Direction.HORIZONTAL)? Direction.VERTICAL : Direction.HORIZONTAL;
+        rotateButton.setText("Direction: " + currentDirection.name());
     }
 
-    public void decrementShipCount(String type) {
+    public void decrementShipCount(ShipType type) {
         int current = shipCounts.getOrDefault(type, 0);
         if (current > 0) {
             shipCounts.put(type, current - 1);
             updateButtonLabels();
 
-            // If the current type is exhausted, we automatically select the next available one
+            // Automatically select the next available ship type
             if (shipCounts.get(type) == 0) {
                 selectedShipType = null;
-                for (Map.Entry<String, Integer> entry : shipCounts.entrySet()) {
+                for (Map.Entry<ShipType, Integer> entry : shipCounts.entrySet()) {
                     if (entry.getValue() > 0) {
                         selectedShipType = entry.getKey();
                         break;
@@ -110,20 +114,20 @@ public class ShipPalettePanel extends JPanel {
     }
 
     private void updateButtonLabels() {
-        shipButtons.get("BATTLESHIP").setText("Battleship (4) [x" + shipCounts.get("BATTLESHIP") + "]");
-        shipButtons.get("CRUISER").setText("Cruiser (3) [x" + shipCounts.get("CRUISER") + "]");
-        shipButtons.get("DESTROYER").setText("Destroyer (2) [x" + shipCounts.get("DESTROYER") + "]");
-        shipButtons.get("SUBMARINE").setText("Submarine (1) [x" + shipCounts.get("SUBMARINE") + "]");
+    	shipButtons.get(ShipType.BATTLESHIP).setText("Battleship (4) [x" + shipCounts.get(ShipType.BATTLESHIP) + "]");
+        shipButtons.get(ShipType.CRUISER).setText("Cruiser (3) [x" + shipCounts.get(ShipType.CRUISER) + "]");
+        shipButtons.get(ShipType.DESTROYER).setText("Destroyer (2) [x" + shipCounts.get(ShipType.DESTROYER) + "]");
+        shipButtons.get(ShipType.SUBMARINE).setText("Submarine (1) [x" + shipCounts.get(ShipType.SUBMARINE) + "]");
     }
 
     private void updateButtonStyles() {
-        for (Map.Entry<String, JButton> entry : shipButtons.entrySet()) {
-            String type = entry.getKey();
+        for (Map.Entry<ShipType, JButton> entry : shipButtons.entrySet()) {
+            ShipType type = entry.getKey();
             JButton btn = entry.getValue();
             int count = shipCounts.get(type);
 
             btn.setEnabled(count > 0);
-            if (type.equals(selectedShipType) && count > 0) {
+            if (type == selectedShipType && count > 0) {
                 btn.setBackground(new Color(52, 152, 219));
                 btn.setForeground(Color.WHITE);
             } else {
@@ -143,8 +147,8 @@ public class ShipPalettePanel extends JPanel {
 
     public void resetPalette() {
         initCounts();
-        selectedShipType = "BATTLESHIP";
-        isHorizontal = true;
+        selectedShipType = ShipType.BATTLESHIP;
+        currentDirection = Direction.HORIZONTAL;
         rotateButton.setText("Direction: HORIZONTAL");
         readyButton.setEnabled(false);
         updateButtonLabels();
@@ -157,22 +161,11 @@ public class ShipPalettePanel extends JPanel {
         statusLabel.setForeground(color);
     }
 
-    public String getSelectedShipType() {
+    public ShipType getSelectedShipType() {
         return selectedShipType;
     }
-
-    public int getSelectedShipSize() {
-        if (selectedShipType == null) return 0;
-        switch (selectedShipType) {
-            case "BATTLESHIP": return 4;
-            case "CRUISER": return 3;
-            case "DESTROYER": return 2;
-            case "SUBMARINE": return 1;
-            default: return 0;
-        }
-    }
-
-    public boolean isHorizontal() {
-        return isHorizontal;
+    
+    public Direction getCurrentDirection() {
+    	return currentDirection;
     }
 }
