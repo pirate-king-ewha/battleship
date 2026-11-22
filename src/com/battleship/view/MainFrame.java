@@ -9,6 +9,9 @@ import battleShip_Enums.Direction;
 import battleShip_Enums.GameState;
 import battleShip_Enums.ShipType;
 import javax.swing.*;
+import javax.swing.table.DefaultTableColumnModel;
+import javax.swing.table.DefaultTableModel;
+
 import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -24,6 +27,9 @@ public class MainFrame extends JFrame {
     private GameManager gameManager;
     private Player localPlayer;
     private Player opponentPlayer;
+    
+    //new
+    private String playerNickname = "Captain";
     
     //Tracks placed ships in UI to support click-to-rotate and drag-and-drop via gameManager.moveShip()
     private static class PlacedShipInfo {
@@ -46,19 +52,35 @@ public class MainFrame extends JFrame {
     private final Map<String, PlacedShipInfo> placedShips = new HashMap<>();
     private PlacedShipInfo draggedShip = null;
     
+    // UI Panels and labels
+    private JPanel southContainer;
     private ShipPalettePanel palettePanel;
+    private JPanel battleHudPanel;
     private JLabel topStatusLabel;
+    private JLabel myFleetTitleLabel;
+    private JLabel hudShipsLabel;
+    private JLabel hudAccuracyLabel;
+    
+    // Battle statistics for game over and DB preview
+    private int totalShots = 0;
+    private int hitShots = 0;
+    private int myRemainingShips = 10;
+    private int enemyRemainingShips = 10;
+    private long battleStartTimeMs = 0L;
     
     // Colors of states
     private final Color COLOR_SEA = new Color(235, 245, 251);
     private final Color COLOR_SHIP = new Color(44, 62, 80);
-    private final Color COLOR_HIT = new Color(130, 224, 170);
-    private final Color COLOR_MISS = new Color(241, 148, 138);
+    private final Color COLOR_HIT = new Color(231, 76, 60);
+    private final Color COLOR_MISS = new Color(174, 182, 191);
+    private final Color COLOR_SUNK = new Color(120, 40, 31);
     
     public MainFrame() {
-        setTitle("해적왕 - Battleship");
+    	promptPlayerNickname();
+    	
+        setTitle("해적왕 - Battleship (" + playerNickname + ")");
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        setSize(1050, 720);
+        setSize(1050, 740);
         setLayout(new BorderLayout(10, 10));
         
         initGameSession();
@@ -74,7 +96,9 @@ public class MainFrame extends JFrame {
         // Player grid
         JPanel leftPanel = new JPanel(new BorderLayout());
         leftPanel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-        leftPanel.add(new JLabel("MY FLEET", SwingConstants.CENTER), BorderLayout.NORTH);
+        myFleetTitleLabel = new JLabel("MY FLEET (" + playerNickname + ")", SwingConstants.CENTER);
+        myFleetTitleLabel.setFont(new Font("SansSerif", Font.BOLD, 13));
+        leftPanel.add(myFleetTitleLabel, BorderLayout.NORTH);
         JPanel leftGrid = new JPanel(new GridLayout(10, 10, 2, 2));
         createPlayerGrid(leftGrid);
         leftPanel.add(leftGrid, BorderLayout.CENTER);
@@ -82,7 +106,9 @@ public class MainFrame extends JFrame {
         // Opponent grid
         JPanel rightPanel = new JPanel(new BorderLayout());
         rightPanel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-        rightPanel.add(new JLabel("ENEMY OCEAN", SwingConstants.CENTER), BorderLayout.NORTH);
+        JLabel enemyTitleLabel = new JLabel("ENEMY OCEAN", SwingConstants.CENTER);
+        enemyTitleLabel.setFont(new Font("SansSerif", Font.BOLD, 13));
+        rightPanel.add(enemyTitleLabel, BorderLayout.NORTH);
         JPanel rightGrid = new JPanel(new GridLayout(10, 10, 2, 2));
         createEnemyGrid(rightGrid);
         rightPanel.add(rightGrid, BorderLayout.CENTER);
@@ -90,7 +116,9 @@ public class MainFrame extends JFrame {
         boardsPanel.add(leftPanel);
         boardsPanel.add(rightPanel);
         
-        // Add bottom panel
+        // South container swaps between placement palette and battle hud
+        southContainer = new JPanel(new CardLayout());
+        
         palettePanel = new ShipPalettePanel(
                 () -> { // Reset
                 	initGameSession();
@@ -103,9 +131,12 @@ public class MainFrame extends JFrame {
                         autoPlaceOpponentFleet();
                         gameManager.setPlayerReady(opponentPlayer.getId());
                         gameManager.startGame();
+                        
+                        battleStartTimeMs = System.currentTimeMillis();
+                        updateBattleHud();
+                        switchSouthPanel("BATTLE");
 
-                        palettePanel.setVisible(false);
-                        topStatusLabel.setText("BATTLE STARTED! Your Turn — Attack ENEMY OCEAN!");
+                        topStatusLabel.setText("BATTLE STARTED! Your Turn - Attack ENEMY OCEAN!");
                         topStatusLabel.setForeground(new Color(39, 174, 96));
                     } else {
                         palettePanel.setStatus("Error: Not all ships are placed!", Color.RED);
@@ -113,12 +144,62 @@ public class MainFrame extends JFrame {
                 }
         );
         
+        battleHudPanel = createBattleHudPanel();
+        
+        southContainer.add(palettePanel, "PLACING");
+        southContainer.add(battleHudPanel, "BATTLE");
+        southContainer.setPreferredSize(new Dimension(1050, 125));
+        
         add(boardsPanel, BorderLayout.CENTER);
-        add(palettePanel, BorderLayout.SOUTH);
+        add(southContainer, BorderLayout.SOUTH);
 
         refreshPlayerBoard();
         setLocationRelativeTo(null);
         setVisible(true);
+    }
+    
+    private void promptPlayerNickname() {
+    	String input = JOptionPane.showInputDialog(null, "Enter your Captain Nickname (for Match History):", "해적왕 - Player Setup", JOptionPane.QUESTION_MESSAGE);
+    	if (input != null && !input.trim().isEmpty()) {
+    		playerNickname = input.trim();
+    	}
+    }
+    
+    private JPanel createBattleHudPanel() {
+    	JPanel hud = new JPanel(new BorderLayout(10, 10));
+    	hud.setBorder(BorderFactory.createTitledBorder("Battle Status & Controls (전투 현황)"));
+    	
+    	JPanel statsPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 30, 8));
+        hudShipsLabel = new JLabel("My Ships: 10  |  Enemy Ships: 10");
+        hudShipsLabel.setFont(new Font("SansSerif", Font.BOLD, 14));
+        
+        hudAccuracyLabel = new JLabel("Hit Accuracy: 0.0% (0/0)");
+        hudAccuracyLabel.setFont(new Font("SansSerif", Font.PLAIN, 14));
+        
+        statsPanel.add(hudShipsLabel);
+        statsPanel.add(hudAccuracyLabel);
+        
+        JPanel actionsPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 15, 5));
+        
+        JButton historyBtn = new JButton("Match History (전적 조회)");
+        historyBtn.addActionListener(e -> showMatchHistoryDialog());
+        
+        JButton surrenderBtn = new JButton("Surrender (항복)");
+        surrenderBtn.setBackground(new Color(192, 57, 43));
+        surrenderBtn.setForeground(Color.WHITE);
+        surrenderBtn.addActionListener(e -> handleSurrender());
+        
+        actionsPanel.add(historyBtn);
+        actionsPanel.add(surrenderBtn);
+        
+        hud.add(statsPanel, BorderLayout.CENTER);
+        hud.add(actionsPanel, BorderLayout.SOUTH);
+        return hud;
+    }
+    
+    private void switchSouthPanel(String cardName) {
+        CardLayout cl = (CardLayout) southContainer.getLayout();
+        cl.show(southContainer, cardName);
     }
     
     private void initGameSession() {
@@ -127,15 +208,35 @@ public class MainFrame extends JFrame {
         opponentPlayer = gameManager.registerPlayer();
         placedShips.clear();
         
+        totalShots = 0;
+        hitShots = 0;
+        myRemainingShips = 10;
+        enemyRemainingShips = 10;
+        battleStartTimeMs = 0L;
+        
         for (int r = 0; r < 10; r++) {
             for (int c = 0; c < 10; c++) {
                 cellShipId[r][c] = null;
+                if (playerBoard[r][c] != null) {
+                	playerBoard[r][c].setBackground(COLOR_SEA);
+                    playerBoard[r][c].setText("");
+                }
                 if (enemyBoard[r][c] != null) {
                     enemyBoard[r][c].setBackground(COLOR_SEA);
                     enemyBoard[r][c].setText("");
+                    enemyBoard[r][c].setEnabled(true);
                 }
             }
         }
+    }
+    
+    private void resetForRematch() {
+        initGameSession();
+        palettePanel.resetPalette();
+        switchSouthPanel("PLACING");
+        topStatusLabel.setText("Phase: Ship Placement - Arrange your 10 ships!");
+        topStatusLabel.setForeground(Color.BLACK);
+        refreshPlayerBoard();
     }
     
     private void createPlayerGrid(JPanel panel) {
@@ -144,6 +245,7 @@ public class MainFrame extends JFrame {
             	JButton btn = new JButton();
                 btn.setBackground(COLOR_SEA);
                 btn.setFocusPainted(false);
+                btn.setFont(new Font("SansSerif", Font.BOLD, 12));
                 playerBoard[r][c] = btn;
                 
                 int row = r, col = c;
@@ -205,6 +307,7 @@ public class MainFrame extends JFrame {
                 JButton btn = new JButton();
                 btn.setBackground(COLOR_SEA);
                 btn.setFocusPainted(false);
+                btn.setFont(new Font("SansSerif", Font.BOLD, 12));
                 enemyBoard[r][c] = btn;
 
                 int row = r, col = c;
@@ -309,24 +412,156 @@ public class MainFrame extends JFrame {
             return;
         }
         
+        totalShots++;
+        
         if (status == AttackStatus.HIT || status == AttackStatus.SUNK) {
-        	enemyBoard[row][col].setBackground(COLOR_HIT);
-            enemyBoard[row][col].setText("X");
-            enemyBoard[row][col].setForeground(Color.WHITE);
-            topStatusLabel.setText(status == AttackStatus.SUNK
-                    ? "SUNK enemy ship! Shoot again!"
-                    : "HIT! Shoot again!");
-
-            if (gameManager.isGameOver()) {
-                topStatusLabel.setText("VICTORY! You sunk all enemy ships!");
-                JOptionPane.showMessageDialog(this, "Congratulations! You won the battle!");
+        	hitShots++;
+        	if (status == AttackStatus.SUNK) {
+                enemyRemainingShips = Math.max(0, enemyRemainingShips - 1);
+                markSunkShipAndSurroundingWater(enemyBoard, row, col);
+                topStatusLabel.setText("SUNK enemy ship! Shoot again!");
+            } else {
+                enemyBoard[row][col].setBackground(COLOR_HIT);
+                enemyBoard[row][col].setText("X");
+                enemyBoard[row][col].setForeground(Color.WHITE);
+                topStatusLabel.setText("HIT! Shoot again!");
+            }
+        	
+        	updateBattleHud();
+        	
+        	if (gameManager.isGameOver()) {
+                topStatusLabel.setText("VICTORY! " + playerNickname + " sunk all enemy ships!");
+                showGameOverDialog(true, "All enemy ships sunk!");
             }
         } else if (status == AttackStatus.MISS) {
             enemyBoard[row][col].setBackground(COLOR_MISS);
             enemyBoard[row][col].setText("•");
+            enemyBoard[row][col].setForeground(Color.DARK_GRAY);
+            updateBattleHud();
             topStatusLabel.setText("MISS! Enemy's turn...");
             simulateOpponentTurn();
         }
+    }
+    
+    //Highlights the sunk ship cluster in dark crimson and visually marks safe adjacent water cells based on the 8-direction no-adjacency rule
+    private void markSunkShipAndSurroundingWater(JButton[][] board, int hitRow, int hitCol) {
+    	boolean[][] visited = new boolean[10][10];
+        java.util.Queue<int[]> queue = new java.util.LinkedList<>();
+        queue.add(new int[]{hitRow, hitCol});
+        visited[hitRow][hitCol] = true;
+        
+        board[hitRow][hitCol].setBackground(COLOR_SUNK);
+        board[hitRow][hitCol].setText("#");
+        board[hitRow][hitCol].setForeground(Color.WHITE);
+        
+        while (!queue.isEmpty()) {
+        	int[] curr = queue.poll();
+            int r = curr[0], c = curr[1];
+            
+            for (int dr = -1; dr <= 1; dr++) {
+            	for (int dc = -1; dc <= 1; dc++) {
+            		int nr = r + dr;
+                    int nc = c + dc;
+                    if (nr < 0 || nr >= 10 || nc < 0 || nc >= 10) continue;
+                    
+                    Color bg = board[nr][nc].getBackground();
+                    if (!visited[nr][nc] && (bg.equals(COLOR_HIT) || bg.equals(COLOR_SUNK))) {
+                        visited[nr][nc] = true;
+                        board[nr][nc].setBackground(COLOR_SUNK);
+                        board[nr][nc].setText("#");
+                        board[nr][nc].setForeground(Color.WHITE);
+                        queue.add(new int[]{nr, nc});
+                    } else if (bg.equals(COLOR_SEA)) {
+                        // Safe water around sunk ship
+                        board[nr][nc].setBackground(new Color(214, 234, 248));
+                        board[nr][nc].setText("·");
+                        board[nr][nc].setForeground(Color.GRAY);
+                    }
+            	}
+            }
+        }
+    }
+    
+    private void updateBattleHud() {
+        double accuracy = (totalShots == 0) ? 0.0 : (hitShots * 100.0 / totalShots);
+        hudShipsLabel.setText(String.format("My Ships: %d  |  Enemy Ships: %d", myRemainingShips, enemyRemainingShips));
+        hudAccuracyLabel.setText(String.format("Hit Accuracy: %.1f%% (%d/%d)", accuracy, hitShots, totalShots));
+    }
+    
+    private void handleSurrender() {
+        if (gameManager.getGameState() != GameState.PLAYING) return;
+        int confirm = JOptionPane.showConfirmDialog(
+                this,
+                "Are you sure you want to surrender?",
+                "Confirm Surrender",
+                JOptionPane.YES_NO_OPTION
+        );
+        if (confirm == JOptionPane.YES_OPTION) {
+            topStatusLabel.setText("SURRENDERED! Match ended.");
+            topStatusLabel.setForeground(Color.RED);
+            showGameOverDialog(false, "You surrendered the match.");
+        }
+    }
+    
+    private void showGameOverDialog(boolean isVictory, String reason) {
+    	long durationSec = (battleStartTimeMs == 0L) ? 0 : (System.currentTimeMillis() - battleStartTimeMs) / 1000;
+        double accuracy = (totalShots == 0) ? 0.0 : (hitShots * 100.0 / totalShots);
+
+        String title = isVictory ? "VICTORY! (승리)" : "DEFEAT (패배)";
+        String summary = String.format(
+                "<html><body style='width: 280px; font-family: SansSerif;'>" +
+                        "<h2>%s</h2>" +
+                        "<p><b>Player:</b> %s</p>" +
+                        "<p><b>Reason:</b> %s</p>" +
+                        "<hr>" +
+                        "<p><b>Hit Accuracy:</b> %.1f%% (%d / %d shots)</p>" +
+                        "<p><b>Duration:</b> %d seconds</p>" +
+                        "</body></html>",
+                isVictory ? "Congratulations, Captain!" : "Better luck next time!",
+                playerNickname,
+                reason,
+                accuracy, hitShots, totalShots,
+                durationSec
+        );
+        
+        Object[] options = {"Play Again (재도전)", "Match History (전적 조회)", "Close"};
+        int choice = JOptionPane.showOptionDialog(
+                this,
+                new JLabel(summary),
+                title,
+                JOptionPane.YES_NO_CANCEL_OPTION,
+                isVictory ? JOptionPane.INFORMATION_MESSAGE : JOptionPane.WARNING_MESSAGE,
+                null,
+                options,
+                options[0]
+        );
+        
+        if (choice == 0) {
+            resetForRematch();
+        } else if (choice == 1) {
+            showMatchHistoryDialog();
+        }
+    }
+    
+    //Match History table dialog ready to connect with GameResultDAO.findRecent(limit) via SwingWorker
+    private void showMatchHistoryDialog() {
+    	String[] columns = {"Winner", "Loser", "Duration (s)", "Total Turns", "Finished At"};
+        Object[][] sampleData = {
+                {playerNickname, "Bot_Opponent", 142, 28, "2026-11-22 14:30:00"},
+                {"player1", "player2", 180, 12, "2026-11-19 10:00:00"}
+        };
+        
+        JTable table = new JTable(new DefaultTableModel(sampleData, columns));
+        table.setEnabled(false);
+        JScrollPane scrollPane = new JScrollPane(table);
+        scrollPane.setPreferredSize(new Dimension(520, 200));
+
+        JOptionPane.showMessageDialog(
+                this,
+                scrollPane,
+                "Recent Match History (최근 경기 기록 - DB Preview)",
+                JOptionPane.PLAIN_MESSAGE
+        );
     }
     
     //Temporary bot turn so we can play a full match locally before Socket integration
@@ -337,17 +572,26 @@ public class MainFrame extends JFrame {
             int c = rand.nextInt(10);
             AttackResult res = gameManager.attack(opponentPlayer.getId(), new Coordinate(r, c));
             if (res.getStatus() == AttackStatus.HIT || res.getStatus() == AttackStatus.SUNK) {
-                playerBoard[r][c].setBackground(COLOR_HIT);
-                playerBoard[r][c].setText("X");
-                playerBoard[r][c].setForeground(Color.WHITE);
-                if (gameManager.isGameOver()) {
+            	if (res.getStatus() == AttackStatus.SUNK) {
+                    myRemainingShips = Math.max(0, myRemainingShips - 1);
+                    markSunkShipAndSurroundingWater(playerBoard, r, c);
+                } else {
+                    playerBoard[r][c].setBackground(COLOR_HIT);
+                    playerBoard[r][c].setText("X");
+                    playerBoard[r][c].setForeground(Color.WHITE);
+                }
+            	updateBattleHud();
+            	
+            	if (gameManager.isGameOver()) {
                     topStatusLabel.setText("DEFEAT! Enemy sunk your fleet.");
-                    JOptionPane.showMessageDialog(this, "Game Over! Enemy won.");
+                    topStatusLabel.setForeground(Color.RED);
+                    showGameOverDialog(false, "Enemy sunk all your ships.");
                     return;
                 }
             } else if (res.getStatus() == AttackStatus.MISS) {
                 playerBoard[r][c].setBackground(COLOR_MISS);
                 playerBoard[r][c].setText("•");
+                playerBoard[r][c].setForeground(Color.DARK_GRAY);
                 topStatusLabel.setText("Your Turn — Attack ENEMY OCEAN!");
             }
     	}
