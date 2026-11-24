@@ -23,6 +23,7 @@ public class Board {
     private final int size;
     private final List<Ship> ships;
     private final boolean[][] attacked;
+    private final boolean[][] autoRevealed; // 추가
 
     /**
      * 지정한 크기의 빈 보드를 생성한다.
@@ -34,6 +35,7 @@ public class Board {
         this.size = size;
         this.ships = new ArrayList<>();
         this.attacked = new boolean[size][size];
+        this.autoRevealed = new boolean[size][size]; // 추가
     }
 
     /**
@@ -51,6 +53,11 @@ public class Board {
     public boolean canPlaceShip(ShipType type, Coordinate pos,
                                 Direction direction) {
         if (type == null || pos == null || direction == null) {
+            return false;
+        }
+        
+        // 추가: 함선 종류별 최대 배치 수량 검사
+        if (countShipsOfType(type) >= getMaxShipCount(type)) {
             return false;
         }
 
@@ -162,21 +169,20 @@ public class Board {
     }
 
     /**
-     * 특정 좌표가 이미 공격받았는지 확인한다.
-     * Checks whether a coordinate has already been attacked.
-     *
-     * 범위를 벗어나거나 null인 좌표는 false를 반환한다.
-     * Returns false for null or out-of-bounds coordinates.
+     * 이미 공격했거나 자동 공개된 좌표인지 확인한다.
+     * Checks whether a coordinate has been attacked
+     * or automatically revealed.
      *
      * @param target 확인할 좌표 / Coordinate to check
-     * @return 공격 기록이 있으면 true, 아니면 false / true if already attacked
+     * @return 재공격할 수 없는 좌표이면 true
      */
     public boolean isAlreadyAttacked(Coordinate target) {
         if (target == null || !target.isValid(size)) {
             return false;
         }
 
-        return attacked[target.getRow()][target.getCol()];
+        return attacked[target.getRow()][target.getCol()]
+                || autoRevealed[target.getRow()][target.getCol()];
     }
 
     /**
@@ -209,9 +215,12 @@ public class Board {
                 ship.receiveHit(target); // 공격받은 좌표의 피격 상태 기록
 
                 if (ship.isSunk()) {
+
+                    // 추가: 침몰한 함선 주변의 물 칸 자동 공개
+                    revealAdjacentWater(ship);
+
                     return new AttackResult(
-                            target, AttackStatus.SUNK, ship.getId(), null);
-                    // sunkShipId까지 반환.
+                        target, AttackStatus.SUNK, ship.getId(), null);
                 }
 
                 return new AttackResult(target, AttackStatus.HIT, null, null);
@@ -438,14 +447,103 @@ public class Board {
                         cells[row][col] = BoardView.SUNK;
                     } else {
                         cells[row][col] = BoardView.HIT;
-                    }
+                    }     
+                 // 추가된 부분
+                }else if (autoRevealed[row][col]) {
+                    cells[row][col] = BoardView.REVEALED_WATER;
+
                 } else if (revealShips && targetShip != null) {
                     cells[row][col] = BoardView.SHIP;
                 }
+                
                 // 나머지 칸은 UNKNOWN(0)
             }
         }
 
         return new BoardView(cells);
     }
+    
+    /**
+     * 함선 종류별 최대 배치 수량을 반환한다.
+     * Returns the maximum allowed count for a ship type.
+     */
+    private int getMaxShipCount(ShipType type) {
+        if (type == ShipType.BATTLESHIP) {
+            return 1;
+        } else if (type == ShipType.CRUISER) {
+            return 2;
+        } else if (type == ShipType.DESTROYER) {
+            return 3;
+        } else if (type == ShipType.SUBMARINE) {
+            return 4;
+        }
+
+        return 0;
+    }
+
+    /**
+     * 현재 배치된 특정 종류의 함선 수를 반환한다.
+     * Returns the number of placed ships of the given type.
+     */
+    private int countShipsOfType(ShipType type) {
+        int count = 0;
+
+        for (Ship ship : ships) {
+            if (ship.getType() == type) {
+                count++;
+            }
+        }
+
+        return count;
+    }
+    
+    /**
+     * 침몰한 함선 주변의 물 칸을 자동으로 공개한다.
+     * Automatically reveals water cells around a sunk ship.
+     *
+     * @param sunkShip 침몰한 함선 / Sunk ship
+     */
+    private void revealAdjacentWater(Ship sunkShip) {
+
+        for (Coordinate pos : sunkShip.getPositions()) {
+
+            // 주변 8방향 검사
+            for (int dr = -1; dr <= 1; dr++) {
+                for (int dc = -1; dc <= 1; dc++) {
+
+                    int row = pos.getRow() + dr;
+                    int col = pos.getCol() + dc;
+
+                    Coordinate neighbor = new Coordinate(row, col);
+
+                    // 보드 범위 밖이면 제외
+                    if (!neighbor.isValid(size)) {
+                        continue;
+                    }
+
+                    // 이미 공격한 칸이면 제외
+                    if (attacked[row][col]) {
+                        continue;
+                    }
+
+                    boolean hasShip = false;
+
+                    // 함선이 존재하는 칸인지 검사
+                    for (Ship ship : ships) {
+                        if (ship.contains(neighbor)) {
+                            hasShip = true;
+                            break;
+                        }
+                    }
+
+                    // 물 칸만 자동 공개
+                    if (!hasShip) {
+                        autoRevealed[row][col] = true;
+                    }
+                }
+            }
+        }
+    }
 }
+
+

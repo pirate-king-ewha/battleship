@@ -12,6 +12,7 @@ public class BoardView {
     public static final int MISS = 2;
     public static final int HIT = 3;
     public static final int SUNK = 4;
+    public static final int REVEALED_WATER = 5; // 추가
 
     // 보드 크기와 셀 데이터 / Board size and cell data
     private final int size;
