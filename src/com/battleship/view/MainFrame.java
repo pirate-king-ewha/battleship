@@ -1,4 +1,5 @@
 package com.battleship.view;
+
 import battleShip.Coordinate;
 import battleShip.GameManager;
 import battleShip.Player;
@@ -8,7 +9,11 @@ import battleShip_Enums.AttackStatus;
 import battleShip_Enums.Direction;
 import battleShip_Enums.GameState;
 import battleShip_Enums.ShipType;
+
 import javax.swing.*;
+import javax.swing.border.Border;
+import javax.swing.table.DefaultTableColumnModel;
+import javax.swing.table.DefaultTableModel;
 import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -17,15 +22,29 @@ import java.util.Map;
 import java.util.Random;
 
 public class MainFrame extends JFrame {
+	//switch between home screen and game screen
+	private JPanel rootContainer;
+    private CardLayout rootCardLayout;
+    
+    //home screen
+    private JTextField nicknameField;
+    private JRadioButton pvpModeRadio;
+    private JRadioButton pveModeRadio;
+    private boolean isBotMode = true;
+	
+    //boards
 	private JButton[][] playerBoard = new JButton[10][10];
     private JButton[][] enemyBoard = new JButton[10][10];
+    private JPanel leftBoardWrapper;
+    private JPanel rightBoardWrapper;
     
     //Game Manager from Anna's logic
     private GameManager gameManager;
     private Player localPlayer;
     private Player opponentPlayer;
+    private String playerNickname = "Captain";
     
-    //Tracks placed ships in UI to support click-to-rotate and drag-and-drop via gameManager.moveShip()
+    //support click-to-rotate and drag-and-drop via gameManager.moveShip()
     private static class PlacedShipInfo {
     	String shipId;
     	ShipType type;
@@ -46,51 +65,234 @@ public class MainFrame extends JFrame {
     private final Map<String, PlacedShipInfo> placedShips = new HashMap<>();
     private PlacedShipInfo draggedShip = null;
     
+    //UI Panels and labels
+    private JPanel southContainer;
     private ShipPalettePanel palettePanel;
+    private JPanel battleHudPanel;
     private JLabel topStatusLabel;
+    private JLabel myFleetTitleLabel;
+    private JLabel enemyOceanTitleLabel;
+    private JLabel hudShipsLabel;
+    private JLabel hudAccuracyLabel;
+    
+    //sticker reaction
+    private JLabel myStickerBubble;
+    private JLabel enemyStickerBubble;
+    private JPopupMenu stickerPopupMenu;
+    private Timer myStickerTimer;
+    private Timer enemyStickerTimer;
+    private JButton openStickerBtn;
+    
+    //Battle statistics for game over and DB preview
+    private int totalShots = 0;
+    private int hitShots = 0;
+    private int myRemainingShips = 10;
+    private int enemyRemainingShips = 10;
+    private long battleStartTimeMs = 0L;
+    private Timer botTurnTimer;
     
     // Colors of states
     private final Color COLOR_SEA = new Color(235, 245, 251);
     private final Color COLOR_SHIP = new Color(44, 62, 80);
-    private final Color COLOR_HIT = new Color(130, 224, 170);
-    private final Color COLOR_MISS = new Color(241, 148, 138);
+    private final Color COLOR_HIT = new Color(231, 76, 60);
+    private final Color COLOR_MISS = new Color(174, 182, 191);
+    private final Color COLOR_SUNK = new Color(120, 40, 31);
+    
+    private final Border ACTIVE_TURN_BORDER = BorderFactory.createCompoundBorder(
+    		BorderFactory.createLineBorder(new Color (46, 204, 113), 3), 
+    		BorderFactory.createEmptyBorder(7, 7, 7, 7));
+    private final Border INACTIVE_TURN_BORDER = BorderFactory.createCompoundBorder(
+            BorderFactory.createLineBorder(new Color(213, 219, 219), 1),
+            BorderFactory.createEmptyBorder(9, 9, 9, 9));
     
     public MainFrame() {
-        setTitle("해적왕 - Battleship");
+        setTitle("해적왕 - Battleship (" + playerNickname + ")");
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        setSize(1050, 720);
-        setLayout(new BorderLayout(10, 10));
+        setSize(1060, 720);
         
-        initGameSession();
+        rootCardLayout = new CardLayout();
+        rootContainer = new JPanel(rootCardLayout);
+        
+        JPanel homeScreen = createHomeScreenPanel();
+        JPanel gameScreen = createGameScreenPanel();
+        
+        rootContainer.add(homeScreen, "HOME");
+        rootContainer.add(gameScreen, "GAME");
+        
+        add(rootContainer);
+        rootCardLayout.show(rootContainer, "HOME");
+        
+        setLocationRelativeTo(null);
+        setVisible(true);
+    }
+    
+    private JPanel createHomeScreenPanel() {
+    	JPanel home = new JPanel(new GridBagLayout());
+        home.setBackground(new Color(235, 245, 251));
+        
+        JPanel card = new JPanel();
+        card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
+        card.setBackground(Color.WHITE);
+        card.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(new Color(52, 152, 219), 2),
+                BorderFactory.createEmptyBorder(30, 45, 30, 45)));
+        
+        JLabel titleLabel = new JLabel("해적왕 - BATTLESHIP");
+        titleLabel.setFont(new Font("SansSerif", Font.BOLD, 28));
+        titleLabel.setForeground(new Color(44, 62, 80));
+        titleLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
+        
+        JLabel subtitleLabel = new JLabel("10×10 Strategy Game");
+        subtitleLabel.setFont(new Font("SansSerif", Font.PLAIN, 14));
+        subtitleLabel.setForeground(Color.GRAY);
+        subtitleLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
+        
+        JPanel nickPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 5));
+        nickPanel.setBackground(Color.WHITE);
+        JLabel nickLabel = new JLabel("Captain Nickname:");
+        nickLabel.setFont(new Font("SansSerif", Font.BOLD, 14));
+        nicknameField = new JTextField("Tomy", 15);
+        nicknameField.setFont(new Font("SansSerif", Font.PLAIN, 14));
+        nickPanel.add(nickLabel);
+        nickPanel.add(nicknameField);
+        
+        JPanel modePanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 15, 5));
+        modePanel.setBackground(Color.WHITE);
+        modePanel.setBorder(BorderFactory.createTitledBorder("Select Game Mode"));
+        pveModeRadio = new JRadioButton("Human vs. Computer", true);
+        pvpModeRadio = new JRadioButton("Human vs. Human", false);
+        pveModeRadio.setBackground(Color.WHITE);
+        pvpModeRadio.setBackground(Color.WHITE);
+        
+        ButtonGroup modeGroup = new ButtonGroup();
+        modeGroup.add(pveModeRadio);
+        modeGroup.add(pvpModeRadio);
+        modePanel.add(pveModeRadio);
+        modePanel.add(pvpModeRadio);
+        
+        JPanel btnPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 15, 10));
+        btnPanel.setBackground(Color.WHITE);
+        
+        JButton startBtn = new JButton("Start Game");
+        startBtn.setFont(new Font("SansSerif", Font.BOLD, 15));
+        startBtn.setBackground(new Color(46, 204, 113));
+        startBtn.setForeground(Color.WHITE);
+        startBtn.setFocusPainted(false);
+        startBtn.setPreferredSize(new Dimension(210, 42));
+        startBtn.addActionListener(e -> startNewSessionFromHome());
+        
+        JButton historyBtn = new JButton("Match History");
+        historyBtn.setFont(new Font("SansSerif", Font.PLAIN, 14));
+        historyBtn.setFocusPainted(false);
+        historyBtn.setPreferredSize(new Dimension(200, 42));
+        historyBtn.addActionListener(e -> showMatchHistoryDialog());
+        
+        btnPanel.add(startBtn);
+        btnPanel.add(historyBtn);
+        
+        card.add(titleLabel);
+        card.add(Box.createVerticalStrut(6));
+        card.add(subtitleLabel);
+        card.add(Box.createVerticalStrut(22));
+        card.add(nickPanel);
+        card.add(Box.createVerticalStrut(12));
+        card.add(modePanel);
+        card.add(Box.createVerticalStrut(20));
+        card.add(btnPanel);
+        
+        home.add(card);
+        return home;
+    }
+    
+    private void startNewSessionFromHome() {
+    	String input = nicknameField.getText();
+        playerNickname = (input != null && !input.trim().isEmpty()) ? input.trim() : "Captain";
+        isBotMode = pveModeRadio.isSelected();
+        
+        setTitle("해적왕 - Battleship (" + playerNickname + ")");
+        myFleetTitleLabel.setText("MY FLEET (" + playerNickname + ")");
+        enemyOceanTitleLabel.setText(isBotMode ? "ENEMY OCEAN (Computer AI)" : "ENEMY OCEAN (LAN Opponent)");
+        
+        if (!isBotMode) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    "test ship placement",
+                    "Multiplayer Mode Info",
+                    JOptionPane.INFORMATION_MESSAGE
+            );
+        }
+        
+        resetForRematch();
+        rootCardLayout.show(rootContainer, "GAME");
+    }
+    
+    
+    private JPanel createGameScreenPanel() {    
+    	JPanel gamePanel = new JPanel(new BorderLayout(10, 10));
         
         topStatusLabel = new JLabel("Phase: Ship Placement - Arrange your 10 ships!", SwingConstants.CENTER);
         topStatusLabel.setFont(new Font("SansSerif", Font.BOLD, 16));
-        topStatusLabel.setBorder(BorderFactory.createEmptyBorder(10, 0, 0, 0));
-        add(topStatusLabel, BorderLayout.NORTH);
+        topStatusLabel.setBorder(BorderFactory.createEmptyBorder(8, 15, 0, 15));
+        gamePanel.add(topStatusLabel, BorderLayout.NORTH);
         
         //Central panel with two playing fields
         JPanel boardsPanel = new JPanel(new GridLayout(1, 2, 20, 0));
+        boardsPanel.setBorder(BorderFactory.createEmptyBorder(5, 15, 5, 15));
 
-        // Player grid
-        JPanel leftPanel = new JPanel(new BorderLayout());
-        leftPanel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-        leftPanel.add(new JLabel("MY FLEET", SwingConstants.CENTER), BorderLayout.NORTH);
+        
+        // Player grid with sticker button and speech bubble
+        leftBoardWrapper = new JPanel(new BorderLayout(0, 5));
+        leftBoardWrapper.setBorder(INACTIVE_TURN_BORDER);
+        
+        JPanel leftHeader = new JPanel(new BorderLayout(8, 0));
+        ImageIcon btnIcon = StickerHelper.loadSticker(StickerHelper.StickerType.LOSER, 28);
+        openStickerBtn = (btnIcon != null) ? new JButton(btnIcon) : new JButton("Stickers");
+        openStickerBtn.setVisible(false);
+        openStickerBtn.setPreferredSize(new Dimension(44, 34));
+        openStickerBtn.setToolTipText("Send Sticker");
+        openStickerBtn.setFocusPainted(false);
+        
+        createStickerPopupMenu();
+        openStickerBtn.addActionListener(e -> stickerPopupMenu.show(openStickerBtn, 0, openStickerBtn.getHeight()));
+        
+        myFleetTitleLabel = new JLabel("MY FLEET (" + playerNickname + ")", SwingConstants.CENTER);
+        myFleetTitleLabel.setFont(new Font("SansSerif", Font.BOLD, 13));
+        myStickerBubble = createStickerBubbleLabel();
+        
+        leftHeader.add(openStickerBtn, BorderLayout.WEST);
+        leftHeader.add(myFleetTitleLabel, BorderLayout.CENTER);
+        leftHeader.add(myStickerBubble, BorderLayout.EAST);
+        leftBoardWrapper.add(leftHeader, BorderLayout.NORTH);
+        
         JPanel leftGrid = new JPanel(new GridLayout(10, 10, 2, 2));
         createPlayerGrid(leftGrid);
-        leftPanel.add(leftGrid, BorderLayout.CENTER);
+        leftBoardWrapper.add(leftGrid, BorderLayout.CENTER);
+        
 
         // Opponent grid
-        JPanel rightPanel = new JPanel(new BorderLayout());
-        rightPanel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-        rightPanel.add(new JLabel("ENEMY OCEAN", SwingConstants.CENTER), BorderLayout.NORTH);
+        rightBoardWrapper = new JPanel(new BorderLayout(0, 5));
+        rightBoardWrapper.setBorder(INACTIVE_TURN_BORDER);
+        
+        JPanel rightHeader = new JPanel(new BorderLayout(8, 0));
+        rightHeader.setPreferredSize(new Dimension(100, 34));
+        enemyOceanTitleLabel = new JLabel("ENEMY OCEAN", SwingConstants.CENTER);
+        enemyOceanTitleLabel.setFont(new Font("SansSerif", Font.BOLD, 13));
+        enemyStickerBubble = createStickerBubbleLabel();
+        
+        rightHeader.add(enemyOceanTitleLabel, BorderLayout.CENTER);
+        rightHeader.add(enemyStickerBubble, BorderLayout.EAST);
+        rightBoardWrapper.add(rightHeader, BorderLayout.NORTH);
+        
         JPanel rightGrid = new JPanel(new GridLayout(10, 10, 2, 2));
         createEnemyGrid(rightGrid);
-        rightPanel.add(rightGrid, BorderLayout.CENTER);
+        rightBoardWrapper.add(rightGrid, BorderLayout.CENTER);
 
-        boardsPanel.add(leftPanel);
-        boardsPanel.add(rightPanel);
+        boardsPanel.add(leftBoardWrapper);
+        boardsPanel.add(rightBoardWrapper);
         
-        // Add bottom panel
+        // South container swaps between placement palette and battle hud
+        southContainer = new JPanel(new CardLayout());
+        
         palettePanel = new ShipPalettePanel(
                 () -> { // Reset
                 	initGameSession();
@@ -103,9 +305,14 @@ public class MainFrame extends JFrame {
                         autoPlaceOpponentFleet();
                         gameManager.setPlayerReady(opponentPlayer.getId());
                         gameManager.startGame();
+                        
+                        battleStartTimeMs = System.currentTimeMillis();
+                        updateBattleHud();
+                        updateTurnBorders();
+                        switchSouthPanel("BATTLE");
+                        openStickerBtn.setVisible(true);
 
-                        palettePanel.setVisible(false);
-                        topStatusLabel.setText("BATTLE STARTED! Your Turn — Attack ENEMY OCEAN!");
+                        topStatusLabel.setText("BATTLE STARTED! Your Turn - Attack ENEMY OCEAN!");
                         topStatusLabel.setForeground(new Color(39, 174, 96));
                     } else {
                         palettePanel.setStatus("Error: Not all ships are placed!", Color.RED);
@@ -113,29 +320,174 @@ public class MainFrame extends JFrame {
                 }
         );
         
-        add(boardsPanel, BorderLayout.CENTER);
-        add(palettePanel, BorderLayout.SOUTH);
+        battleHudPanel = createBattleHudPanel();
+        
+        southContainer.add(palettePanel, "PLACING");
+        southContainer.add(battleHudPanel, "BATTLE");
+        southContainer.setPreferredSize(new Dimension(1060, 125));
+        
+        gamePanel.add(boardsPanel, BorderLayout.CENTER);
+        gamePanel.add(southContainer, BorderLayout.SOUTH);
 
+        initGameSession();
         refreshPlayerBoard();
-        setLocationRelativeTo(null);
-        setVisible(true);
+        return gamePanel;
+    }
+    
+    private JLabel createStickerBubbleLabel() {
+    	JLabel bubble = new JLabel(" ");
+    	bubble.setFont(new Font("SansSerif", Font.BOLD, 12));
+        bubble.setOpaque(true);
+        bubble.setBackground(new Color(255, 253, 231));
+        bubble.setForeground(new Color(44, 62, 80));
+        bubble.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(new Color(243, 156, 18), 2, true),
+                BorderFactory.createEmptyBorder(2, 8, 2, 8)));
+        bubble.setVisible(false);
+        return bubble;
+    }
+    
+    private void createStickerPopupMenu() {
+    	stickerPopupMenu = new JPopupMenu();
+    	JPanel grid = new JPanel(new GridLayout(2, 3, 8, 8));
+        grid.setBackground(Color.WHITE);
+        grid.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+        
+        for (StickerHelper.StickerType type : StickerHelper.StickerType.values()) {
+        	ImageIcon icon = StickerHelper.loadSticker(type, 48);
+        	JButton itemBtn = new JButton(type.caption, icon);
+        	itemBtn.setVerticalTextPosition(SwingConstants.BOTTOM);
+            itemBtn.setHorizontalTextPosition(SwingConstants.CENTER);
+            itemBtn.setFont(new Font("SansSerif", Font.BOLD, 11));
+            itemBtn.setBackground(new Color(250, 251, 252));
+            itemBtn.setFocusPainted(false);
+            
+            itemBtn.addActionListener(e -> {
+                stickerPopupMenu.setVisible(false);
+                showStickerBubble(true, type);
+            });
+            grid.add(itemBtn);
+        }
+        stickerPopupMenu.add(grid);
+    }
+    
+    private void showStickerBubble(boolean isLocalPlayer, StickerHelper.StickerType type) {
+    	JLabel targetBubble = isLocalPlayer ? myStickerBubble : enemyStickerBubble;
+        targetBubble.setIcon(StickerHelper.loadSticker(type, 36));
+        targetBubble.setText(type.caption);
+        targetBubble.setVisible(true);
+        
+        if (isLocalPlayer) {
+            if (myStickerTimer != null && myStickerTimer.isRunning()) myStickerTimer.stop();
+            myStickerTimer = new Timer(2600, e -> targetBubble.setVisible(false));
+            myStickerTimer.setRepeats(false);
+            myStickerTimer.start();
+        } else {
+            if (enemyStickerTimer != null && enemyStickerTimer.isRunning()) enemyStickerTimer.stop();
+            enemyStickerTimer = new Timer(2600, e -> targetBubble.setVisible(false));
+            enemyStickerTimer.setRepeats(false);
+            enemyStickerTimer.start();
+        }
+    }
+    
+    private JPanel createBattleHudPanel() {
+    	JPanel hud = new JPanel(new BorderLayout(8, 8));
+    	hud.setBorder(BorderFactory.createTitledBorder("Battle Status & Controls"));
+    	
+    	JPanel statsPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 30, 6));
+        hudShipsLabel = new JLabel("My Ships: 10  |  Enemy Ships: 10");
+        hudShipsLabel.setFont(new Font("SansSerif", Font.BOLD, 14));
+        
+        hudAccuracyLabel = new JLabel("Hit Accuracy: 0.0% (0/0)");
+        hudAccuracyLabel.setFont(new Font("SansSerif", Font.PLAIN, 14));
+        
+        statsPanel.add(hudShipsLabel);
+        statsPanel.add(hudAccuracyLabel);
+        
+        JPanel actionsPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 15, 4));
+        
+        JButton historyBtn = new JButton("Match History");
+        historyBtn.addActionListener(e -> showMatchHistoryDialog());
+        
+        JButton surrenderBtn = new JButton("Surrender (항복)");
+        surrenderBtn.setBackground(new Color(192, 57, 43));
+        surrenderBtn.setForeground(Color.WHITE);
+        surrenderBtn.addActionListener(e -> handleSurrender());
+        
+        actionsPanel.add(historyBtn);
+        actionsPanel.add(surrenderBtn);
+        
+        hud.add(statsPanel, BorderLayout.CENTER);
+        hud.add(actionsPanel, BorderLayout.SOUTH);
+        return hud;
+    }
+    
+    private void updateTurnBorders() {
+    	if (gameManager == null || gameManager.getGameState() != GameState.PLAYING) {
+            leftBoardWrapper.setBorder(INACTIVE_TURN_BORDER);
+            rightBoardWrapper.setBorder(INACTIVE_TURN_BORDER);
+            return;
+        }
+    	boolean isMyTurn = localPlayer.getId().equals(gameManager.getCurrentTurnPlayerId());
+        if (isMyTurn) {
+            rightBoardWrapper.setBorder(ACTIVE_TURN_BORDER);
+            leftBoardWrapper.setBorder(INACTIVE_TURN_BORDER);
+        } else {
+        	rightBoardWrapper.setBorder(INACTIVE_TURN_BORDER);
+            leftBoardWrapper.setBorder(ACTIVE_TURN_BORDER);
+        }
+    }
+    
+    private void switchSouthPanel(String cardName) {
+        CardLayout cl = (CardLayout) southContainer.getLayout();
+        cl.show(southContainer, cardName);
     }
     
     private void initGameSession() {
+    	if (botTurnTimer != null && botTurnTimer.isRunning()) {
+            botTurnTimer.stop();
+        }
+    	
     	gameManager = new GameManager(10);
         localPlayer = gameManager.registerPlayer();
         opponentPlayer = gameManager.registerPlayer();
         placedShips.clear();
         
+        totalShots = 0;
+        hitShots = 0;
+        myRemainingShips = 10;
+        enemyRemainingShips = 10;
+        battleStartTimeMs = 0L;
+        
         for (int r = 0; r < 10; r++) {
             for (int c = 0; c < 10; c++) {
                 cellShipId[r][c] = null;
+                if (playerBoard[r][c] != null) {
+                	playerBoard[r][c].setBackground(COLOR_SEA);
+                    playerBoard[r][c].setText("");
+                }
                 if (enemyBoard[r][c] != null) {
                     enemyBoard[r][c].setBackground(COLOR_SEA);
                     enemyBoard[r][c].setText("");
+                    enemyBoard[r][c].setEnabled(true);
                 }
             }
         }
+        if (leftBoardWrapper != null && rightBoardWrapper != null) {
+            updateTurnBorders();
+        }
+    }
+    
+    private void resetForRematch() {
+        initGameSession();
+        palettePanel.resetPalette();
+        switchSouthPanel("PLACING");
+        if (openStickerBtn != null) {
+            openStickerBtn.setVisible(false);
+        }
+        topStatusLabel.setText("Phase: Ship Placement - Arrange your 10 ships!");
+        topStatusLabel.setForeground(Color.BLACK);
+        refreshPlayerBoard();
     }
     
     private void createPlayerGrid(JPanel panel) {
@@ -144,6 +496,7 @@ public class MainFrame extends JFrame {
             	JButton btn = new JButton();
                 btn.setBackground(COLOR_SEA);
                 btn.setFocusPainted(false);
+                btn.setFont(new Font("SansSerif", Font.BOLD, 12));
                 playerBoard[r][c] = btn;
                 
                 int row = r, col = c;
@@ -205,6 +558,7 @@ public class MainFrame extends JFrame {
                 JButton btn = new JButton();
                 btn.setBackground(COLOR_SEA);
                 btn.setFocusPainted(false);
+                btn.setFont(new Font("SansSerif", Font.BOLD, 12));
                 enemyBoard[r][c] = btn;
 
                 int row = r, col = c;
@@ -255,8 +609,7 @@ public class MainFrame extends JFrame {
                 localPlayer.getId(),
                 ship.shipId,
                 new Coordinate(newRow, newCol),
-                ship.direction
-        );
+                ship.direction);
     	if (res.isSuccess()) {
             ship.startRow = newRow;
             ship.startCol = newCol;
@@ -309,48 +662,221 @@ public class MainFrame extends JFrame {
             return;
         }
         
+        totalShots++;
+        
         if (status == AttackStatus.HIT || status == AttackStatus.SUNK) {
-        	enemyBoard[row][col].setBackground(COLOR_HIT);
-            enemyBoard[row][col].setText("X");
-            enemyBoard[row][col].setForeground(Color.WHITE);
-            topStatusLabel.setText(status == AttackStatus.SUNK
-                    ? "SUNK enemy ship! Shoot again!"
-                    : "HIT! Shoot again!");
-
-            if (gameManager.isGameOver()) {
-                topStatusLabel.setText("VICTORY! You sunk all enemy ships!");
-                JOptionPane.showMessageDialog(this, "Congratulations! You won the battle!");
+        	hitShots++;
+        	if (status == AttackStatus.SUNK) {
+                enemyRemainingShips = Math.max(0, enemyRemainingShips - 1);
+                markSunkShipAndSurroundingWater(enemyBoard, row, col);
+                topStatusLabel.setText("SUNK enemy ship! Shoot again!");
+            } else {
+                enemyBoard[row][col].setBackground(COLOR_HIT);
+                enemyBoard[row][col].setText("X");
+                enemyBoard[row][col].setForeground(Color.WHITE);
+                topStatusLabel.setText("HIT! Shoot again!");
+            }
+        	
+        	updateBattleHud();
+        	updateTurnBorders();
+        	
+        	if (gameManager.isGameOver()) {
+        		updateTurnBorders();
+                topStatusLabel.setText("VICTORY! " + playerNickname + " sunk all enemy ships!");
+                showGameOverDialog(true, "All enemy ships sunk!");
             }
         } else if (status == AttackStatus.MISS) {
             enemyBoard[row][col].setBackground(COLOR_MISS);
             enemyBoard[row][col].setText("•");
+            enemyBoard[row][col].setForeground(Color.DARK_GRAY);
+            updateBattleHud();
+            updateTurnBorders();
             topStatusLabel.setText("MISS! Enemy's turn...");
-            simulateOpponentTurn();
+            topStatusLabel.setForeground(new Color(211, 84, 0));
+            startBotTurnWithTimer();
         }
     }
     
-    //Temporary bot turn so we can play a full match locally before Socket integration
-    private void simulateOpponentTurn() {
+    //Highlights the sunk ship cluster in dark crimson and visually marks safe adjacent water cells based on the 8-direction no-adjacency rule
+    private void markSunkShipAndSurroundingWater(JButton[][] board, int hitRow, int hitCol) {
+    	boolean[][] visited = new boolean[10][10];
+        java.util.Queue<int[]> queue = new java.util.LinkedList<>();
+        queue.add(new int[]{hitRow, hitCol});
+        visited[hitRow][hitCol] = true;
+        
+        board[hitRow][hitCol].setBackground(COLOR_SUNK);
+        board[hitRow][hitCol].setText("#");
+        board[hitRow][hitCol].setForeground(Color.WHITE);
+        
+        while (!queue.isEmpty()) {
+        	int[] curr = queue.poll();
+            int r = curr[0], c = curr[1];
+            
+            for (int dr = -1; dr <= 1; dr++) {
+            	for (int dc = -1; dc <= 1; dc++) {
+            		int nr = r + dr;
+                    int nc = c + dc;
+                    if (nr < 0 || nr >= 10 || nc < 0 || nc >= 10) continue;
+                    
+                    Color bg = board[nr][nc].getBackground();
+                    if (!visited[nr][nc] && (bg.equals(COLOR_HIT) || bg.equals(COLOR_SUNK))) {
+                        visited[nr][nc] = true;
+                        board[nr][nc].setBackground(COLOR_SUNK);
+                        board[nr][nc].setText("#");
+                        board[nr][nc].setForeground(Color.WHITE);
+                        queue.add(new int[]{nr, nc});
+                    } else if (bg.equals(COLOR_SEA)) {
+                        // Safe water around sunk ship
+                        board[nr][nc].setBackground(new Color(214, 234, 248));
+                        board[nr][nc].setText("·");
+                        board[nr][nc].setForeground(Color.GRAY);
+                    }
+            	}
+            }
+        }
+    }
+    
+    private void updateBattleHud() {
+        double accuracy = (totalShots == 0) ? 0.0 : (hitShots * 100.0 / totalShots);
+        hudShipsLabel.setText(String.format("My Ships: %d  |  Enemy Ships: %d", myRemainingShips, enemyRemainingShips));
+        hudAccuracyLabel.setText(String.format("Hit Accuracy: %.1f%% (%d/%d)", accuracy, hitShots, totalShots));
+    }
+    
+    private void handleSurrender() {
+        if (gameManager.getGameState() != GameState.PLAYING) return;
+        int confirm = JOptionPane.showConfirmDialog(
+                this,
+                "Are you sure you want to surrender?",
+                "Confirm Surrender",
+                JOptionPane.YES_NO_OPTION
+        );
+        if (confirm == JOptionPane.YES_OPTION) {
+        	if (botTurnTimer != null && botTurnTimer.isRunning()) {
+                botTurnTimer.stop();
+            }
+        	
+            topStatusLabel.setText("SURRENDERED! Match ended.");
+            topStatusLabel.setForeground(Color.RED);
+            showGameOverDialog(false, "You surrendered the match.");
+        }
+    }
+    
+    private void showGameOverDialog(boolean isVictory, String reason) {
+    	long durationSec = (battleStartTimeMs == 0L) ? 0 : (System.currentTimeMillis() - battleStartTimeMs) / 1000;
+        double accuracy = (totalShots == 0) ? 0.0 : (hitShots * 100.0 / totalShots);
+
+        String title = isVictory ? "VICTORY!" : "DEFEAT";
+        String summary = String.format(
+                "<html><body style='width: 280px; font-family: SansSerif;'>" +
+                        "<h2>%s</h2>" +
+                        "<p><b>Player:</b> %s</p>" +
+                        "<p><b>Reason:</b> %s</p>" +
+                        "<hr>" +
+                        "<p><b>Hit Accuracy:</b> %.1f%% (%d / %d shots)</p>" +
+                        "<p><b>Duration:</b> %d seconds</p>" +
+                        "</body></html>",
+                isVictory ? "Congratulations, Captain!" : "Better luck next time!",
+                playerNickname,
+                reason,
+                accuracy, hitShots, totalShots,
+                durationSec
+        );
+        
+        Object[] options = {"Play Again", "Match History", "Close"};
+        int choice = JOptionPane.showOptionDialog(
+                this,
+                new JLabel(summary),
+                title,
+                JOptionPane.YES_NO_CANCEL_OPTION,
+                isVictory ? JOptionPane.INFORMATION_MESSAGE : JOptionPane.WARNING_MESSAGE,
+                null,
+                options,
+                options[0]
+        );
+        
+        if (choice == 0) {
+            resetForRematch();
+        } else if (choice == 1) {
+            showMatchHistoryDialog();
+        } else if (choice == 2) {
+            showMatchHistoryDialog();
+        }
+    }
+    
+    //Match History table dialog ready to connect with GameResultDAO.findRecent(limit) via SwingWorker
+    private void showMatchHistoryDialog() {
+    	String[] columns = {"Winner", "Loser", "Duration (s)", "Total Turns", "Finished At"};
+        Object[][] sampleData = {
+                {playerNickname, "Bot_Opponent", 142, 28, "2026-11-22 14:30:00"},
+                {"player1", "player2", 180, 12, "2026-11-19 10:00:00"}
+        };
+        
+        JTable table = new JTable(new DefaultTableModel(sampleData, columns));
+        table.setEnabled(false);
+        JScrollPane scrollPane = new JScrollPane(table);
+        scrollPane.setPreferredSize(new Dimension(520, 200));
+
+        JOptionPane.showMessageDialog(
+                this,
+                scrollPane,
+                "Recent Match History",
+                JOptionPane.PLAIN_MESSAGE
+        );
+    }
+    
+    //bot turn so we can play a full match locally before Socket integration
+    private void startBotTurnWithTimer() {
     	Random rand = new Random();
-    	while (!gameManager.isGameOver() && opponentPlayer.getId().equals(gameManager.getCurrentTurnPlayerId())) {
-    		int r = rand.nextInt(10);
-            int c = rand.nextInt(10);
-            AttackResult res = gameManager.attack(opponentPlayer.getId(), new Coordinate(r, c));
+    	botTurnTimer = new Timer(600, e-> {
+    		if (gameManager.isGameOver() || !opponentPlayer.getId().equals(gameManager.getCurrentTurnPlayerId())) {
+                ((Timer) e.getSource()).stop();
+                updateTurnBorders();
+                return;
+            }
+    		int r, c;
+            AttackResult res;
+            
+            do {
+                r = rand.nextInt(10);
+                c = rand.nextInt(10);
+                res = gameManager.attack(opponentPlayer.getId(), new Coordinate(r, c));
+            } while (res.getStatus() == AttackStatus.INVALID);
+  
             if (res.getStatus() == AttackStatus.HIT || res.getStatus() == AttackStatus.SUNK) {
-                playerBoard[r][c].setBackground(COLOR_HIT);
-                playerBoard[r][c].setText("X");
-                playerBoard[r][c].setForeground(Color.WHITE);
-                if (gameManager.isGameOver()) {
+            	if (res.getStatus() == AttackStatus.SUNK) {
+                    myRemainingShips = Math.max(0, myRemainingShips - 1);
+                    markSunkShipAndSurroundingWater(playerBoard, r, c);
+                    topStatusLabel.setText("Enemy SUNK your ship! Enemy shoots again...");
+                    
+                    //bot sends the pointing-laughing sticker
+                    showStickerBubble(false, StickerHelper.StickerType.LOSER);
+                } else {
+                    playerBoard[r][c].setBackground(COLOR_HIT);
+                    playerBoard[r][c].setText("X");
+                    playerBoard[r][c].setForeground(Color.WHITE);
+                    topStatusLabel.setText("Enemy HIT your ship! Enemy shoots again...");
+                }
+            	updateBattleHud();
+            	
+            	if (gameManager.isGameOver()) {
+            		((Timer) e.getSource()).stop();
+            		updateTurnBorders();
                     topStatusLabel.setText("DEFEAT! Enemy sunk your fleet.");
-                    JOptionPane.showMessageDialog(this, "Game Over! Enemy won.");
-                    return;
+                    topStatusLabel.setForeground(Color.RED);
+                    showGameOverDialog(false, "Enemy sunk all your ships.");
                 }
             } else if (res.getStatus() == AttackStatus.MISS) {
+            	((Timer) e.getSource()).stop();
                 playerBoard[r][c].setBackground(COLOR_MISS);
                 playerBoard[r][c].setText("•");
-                topStatusLabel.setText("Your Turn — Attack ENEMY OCEAN!");
+                playerBoard[r][c].setForeground(Color.DARK_GRAY);
+                updateTurnBorders();
+                topStatusLabel.setText("Enemy MISSED! Your Turn - Attack ENEMY OCEAN!");
+                topStatusLabel.setForeground(new Color(39, 174, 96));
             }
-    	}
+    	});
+    	botTurnTimer.setInitialDelay(600);
+        botTurnTimer.start();
     }
     
     private void autoPlaceOpponentFleet() {
