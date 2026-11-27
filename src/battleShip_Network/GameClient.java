@@ -1,0 +1,234 @@
+package battleShip_Network;
+
+import java.io.IOException;
+import java.io.EOFException;
+import java.io.ObjectInputFilter;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+
+import battleShip_DTOs.Message;
+import battleShip_Enums.MessageType;
+
+/**
+ * 배틀쉽 게임 서버에 접속하는 클라이언트 클래스이다.
+ *
+ * 서버와의 연결, 메시지 송수신 및 연결 종료를 관리한다.
+ * 서버로부터 수신한 메시지는 NetworkListener를 통해 전달한다.
+ */
+public class GameClient {
+
+    /** 서버와 연결된 소켓 */
+    private Socket socket;
+
+    /** 메시지 수신 스트림 */
+    private ObjectInputStream input;
+
+    /** 메시지 송신 스트림 */
+    private ObjectOutputStream output;
+
+    /** 메시지 수신 및 연결 종료 이벤트 처리 객체 */
+    private final NetworkListener listener;
+
+    /** 서버 연결 상태 */
+    private volatile boolean connected = false;
+
+    /**
+     * 게임 클라이언트 객체를 생성한다.
+     *
+     * @param listener 네트워크 이벤트 처리 객체
+     */
+    public GameClient(NetworkListener listener) {
+        this.listener = listener;
+    }
+
+    /**
+     * 지정된 IP 주소와 포트를 사용하여 서버에 연결한다.
+     *
+     * @param host 서버의 IP 주소
+     * @param port 서버의 포트 번호
+     * @throws IOException 서버 연결 중 오류 발생 시
+     */
+    public synchronized void connect(String host, int port)
+            throws IOException {
+
+        if (connected) {
+            throw new IOException("이미 연결되어 있습니다.");
+        }
+
+        socket = new Socket();
+
+        try {
+
+            socket.connect(
+                    new InetSocketAddress(host, port), 5000);
+
+            // 스트림 초기화 제한 시간 설정
+            socket.setSoTimeout(5000);
+
+            output = new ObjectOutputStream(
+                    socket.getOutputStream());
+
+            output.flush();
+
+            input = new ObjectInputStream(
+                    socket.getInputStream());
+
+            // 허용된 클래스만 역직렬화하도록 제한
+            input.setObjectInputFilter(
+                    ObjectInputFilter.Config.createFilter(
+                            "maxdepth=10;maxarray=256;"
+                            + "battleShip_DTOs.Message;"
+                            + "battleShip_Enums.MessageType;"
+                            + "java.lang.Enum;"
+                            + "java.lang.String;"
+                            + "java.util.HashMap;"
+                            + "java.util.Map$Entry;!*"
+                    )
+            );
+
+            socket.setSoTimeout(0);
+
+            connected = true;
+
+            // 메시지 수신 전용 스레드 실행
+            Thread receiver = new Thread(
+                    this::receiveMessages);
+
+            receiver.start();
+
+            // 서버에 연결 요청 메시지 전송
+            Message message =
+                    new Message(MessageType.CONNECT);
+
+            sendMessage(message);
+
+        } catch (IOException e) {
+
+            close();
+
+            throw e;
+        }
+    }
+
+    /**
+     * 서버로부터 메시지를 지속적으로 수신한다.
+     *
+     * 수신한 메시지는 NetworkListener를 통해 전달한다.
+     */
+    private void receiveMessages() {
+
+        try {
+
+            while (connected) {
+
+                Object received = input.readObject();
+
+                if (received instanceof Message) {
+
+                    Message message = (Message) received;
+
+                    if (listener != null) {
+                        listener.onMessageReceived(message);
+                    }
+
+                } else {
+                    break;
+                }
+            }
+
+        } catch (EOFException e) {
+
+            System.out.println("서버 연결 종료");
+
+        } catch (IOException | ClassNotFoundException e) {
+
+            if (connected) {
+                System.out.println("수신 오류: "
+                        + e.getMessage());
+            }
+
+        } finally {
+
+            close();
+
+            if (listener != null) {
+                listener.onDisconnected();
+            }
+        }
+    }
+
+    /**
+     * 지정된 메시지를 서버에 전송한다.
+     *
+     * @param message 서버에 전송할 메시지
+     * @throws IOException 메시지 전송 중 오류 발생 시
+     */
+    public synchronized void sendMessage(Message message)
+            throws IOException {
+
+        if (!connected) {
+            throw new IOException("서버에 연결되어 있지 않습니다.");
+        }
+
+        output.writeObject(message);
+        output.reset();
+        output.flush();
+    }
+
+    /**
+     * 서버에 연결 종료 요청을 전송하고 연결을 종료한다.
+     */
+    public synchronized void disconnect() {
+
+        try {
+
+            if (connected) {
+
+                Message message =
+                        new Message(MessageType.DISCONNECT);
+
+                sendMessage(message);
+            }
+
+        } catch (IOException e) {
+
+            System.out.println("연결 종료 요청 오류: "
+                    + e.getMessage());
+
+        } finally {
+
+            close();
+        }
+    }
+
+    /**
+     * 소켓을 닫고 연결 상태를 초기화한다.
+     */
+    private synchronized void close() {
+
+        connected = false;
+
+        try {
+
+            if (socket != null && !socket.isClosed()) {
+                socket.close();
+            }
+
+        } catch (IOException e) {
+
+            System.out.println("소켓 종료 오류: "
+                    + e.getMessage());
+        }
+    }
+
+    /**
+     * 현재 서버와의 연결 상태를 반환한다.
+     *
+     * @return 연결 상태이면 true, 아니면 false
+     */
+    public boolean isConnected() {
+        return connected;
+    }
+}
