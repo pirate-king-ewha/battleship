@@ -169,6 +169,12 @@ public class ClientHandler implements Runnable {
 
                 break;
                 
+            case ATTACK:
+
+                server.attack(this, message);
+
+                break;
+                
 
             default:
 

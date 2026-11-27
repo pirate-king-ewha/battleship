@@ -21,6 +21,11 @@ import battleShip_Enums.ShipType;
 import battleShip_Enums.Direction;
 import battleShip_Enums.ErrorCode;
 
+import battleShip_DTOs.AttackResult;
+import battleShip_DTOs.GameResult;
+import battleShip_DTOs.BoardView;
+import battleShip_Enums.AttackStatus;
+
 /**
  * 배틀쉽 게임의 서버를 관리하는 클래스이다.
  *
@@ -317,7 +322,10 @@ public class GameServer {
         }
 
         broadcastGameState();
+        
+        
     }
+    
        
     /**
      * 배틀쉽 게임 서버를 실행한다.
@@ -483,5 +491,250 @@ public class GameServer {
                         : result.getErrorCode().name());
 
         client.sendMessage(response);
+    }
+    
+    /**
+     * 클라이언트의 공격 요청을 처리한다.
+     * 기존 GameManager를 통해 공격 결과를 판정하고
+     * 공격 결과 및 변경된 게임 상태를 전달한다.
+     *
+     * @param client 공격을 요청한 클라이언트
+     * @param message 공격 좌표가 포함된 메시지
+     * @throws IOException 결과 전송 중 오류 발생 시
+     */
+    public synchronized void attack(
+            ClientHandler client, Message message)
+            throws IOException {
+
+        Player player = players.get(client);
+
+        if (player == null || resetPending) {
+
+            Message response =
+                    new Message(MessageType.ATTACK_RESULT);
+
+            response.put("status", "INVALID");
+            response.put("errorCode", "INVALID_GAME_STATE");
+
+            client.sendMessage(response);
+            return;
+        }
+
+        int row;
+        int col;
+
+        try {
+
+            row = Integer.parseInt(message.get("row"));
+            col = Integer.parseInt(message.get("col"));
+
+        } catch (IllegalArgumentException e) {
+
+            Message response =
+                    new Message(MessageType.ATTACK_RESULT);
+
+            response.put("status", "INVALID");
+            response.put("errorCode", "INVALID_INPUT");
+
+            client.sendMessage(response);
+            return;
+        }
+
+        Coordinate target = new Coordinate(row, col);
+
+        String previousTurn =
+                gameManager.getCurrentTurnPlayerId();
+
+        // 기존 게임 로직을 이용하여 공격 처리
+        AttackResult result = gameManager.attack(
+                player.getId(), target);
+
+        Message response =
+                new Message(MessageType.ATTACK_RESULT);
+
+        response.put("gameId", gameManager.getGameId());
+        response.put("attackerId", player.getId());
+        response.put("row", String.valueOf(row));
+        response.put("col", String.valueOf(col));
+        response.put("status", result.getStatus().name());
+        response.put("sunkShipId", result.getSunkShipId());
+
+        response.put("errorCode",
+                result.getErrorCode() == null
+                        ? null
+                        : result.getErrorCode().name());
+
+        // 잘못된 공격 결과는 요청한 플레이어에게만 전송
+        if (result.getStatus() == AttackStatus.INVALID) {
+
+            client.sendMessage(response);
+            return;
+        }
+
+        // 정상적인 공격 결과는 양쪽 플레이어에게 전송
+        broadcast(response);
+
+        // 변경된 보드 상태 전달
+        sendBoardUpdates();
+
+        // 게임 종료 여부 확인
+        if (gameManager.isGameOver()) {
+
+            broadcastGameOver(player.getId());
+
+        } else {
+
+            String currentTurn =
+                    gameManager.getCurrentTurnPlayerId();
+
+            // 턴이 변경된 경우에만 TURN_UPDATE 전송
+            if (!java.util.Objects.equals(
+                    previousTurn, currentTurn)) {
+
+                broadcastTurn();
+            }
+        }
+
+        broadcastGameState();
+    }
+    
+    /**
+     * 현재 공격 턴 정보를 모든 플레이어에게 전달한다.
+     */
+    private void broadcastTurn() {
+
+        Message message =
+                new Message(MessageType.TURN_UPDATE);
+
+        message.put("gameId", gameManager.getGameId());
+
+        message.put("currentTurnPlayerId",
+                gameManager.getCurrentTurnPlayerId());
+
+        broadcast(message);
+    }
+    
+    /**
+     * 종료된 경기의 결과를 모든 플레이어에게 전달한다.
+     *
+     * @param winnerId 승리한 플레이어의 ID
+     */
+    private void broadcastGameOver(String winnerId) {
+
+        GameResult result =
+                gameManager.finishGame(winnerId);
+
+        if (result == null) {
+            return;
+        }
+
+        Message message =
+                new Message(MessageType.GAME_OVER);
+
+        message.put("gameId", result.getGameId());
+        message.put("winnerId", result.getWinnerId());
+        message.put("loserId", result.getLoserId());
+
+        message.put("durationSeconds",
+                String.valueOf(result.getDurationSeconds()));
+
+        message.put("totalTurns",
+                String.valueOf(result.getTotalTurns()));
+
+        message.put("finishedAt", result.getFinishedAt());
+
+        broadcast(message);
+    }
+    
+    /**
+     * 각 플레이어에게 자신의 보드와
+     * 상대방의 공개 가능한 보드 상태를 전달한다.
+     */
+    private void sendBoardUpdates() {
+
+        for (Map.Entry<ClientHandler, Player> entry
+                : players.entrySet()) {
+
+            ClientHandler client = entry.getKey();
+            Player player = entry.getValue();
+
+            Player opponent = null;
+
+            for (Player other : players.values()) {
+
+                if (!other.getId().equals(player.getId())) {
+
+                    opponent = other;
+                    break;
+                }
+            }
+
+            Message message =
+                    new Message(MessageType.BOARD_UPDATE);
+
+            message.put("gameId", gameManager.getGameId());
+
+            message.put("playerId", player.getId());
+
+            BoardView ownBoard =
+                    player.getBoard().getOwnBoardView();
+
+            message.put("boardSize",
+                    String.valueOf(ownBoard.getSize()));
+
+            message.put("ownBoard", encodeBoard(ownBoard));
+
+            if (opponent != null) {
+
+                BoardView opponentBoard;
+
+                if (gameManager.isGameOver()) {
+
+                    opponentBoard = opponent.getBoard()
+                            .getRevealedBoardView();
+
+                } else {
+
+                    opponentBoard = opponent.getBoard()
+                            .getPublicBoardView();
+                }
+
+                message.put("opponentBoard",
+                        encodeBoard(opponentBoard));
+            }
+
+            try {
+
+                client.sendMessage(message);
+
+            } catch (IOException e) {
+
+                System.out.println("보드 전송 오류: "
+                        + e.getMessage());
+
+                client.close();
+            }
+        }
+    }
+    
+    /**
+     * 보드의 각 칸 상태를 문자열로 변환한다.
+     *
+     * @param board 변환할 보드 객체
+     * @return 행 우선 순서로 변환된 보드 상태 문자열
+     */
+    private String encodeBoard(BoardView board) {
+
+        StringBuilder builder = new StringBuilder();
+
+        for (int row = 0; row < board.getSize(); row++) {
+
+            for (int col = 0; col < board.getSize(); col++) {
+
+                builder.append(board.getCellState(row, col));
+            }
+        }
+
+        return builder.toString();
     }
 }

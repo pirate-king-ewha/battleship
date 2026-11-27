@@ -51,6 +51,51 @@ public class NetworkTest {
 	    System.out.println("함선 10개 배치 요청 전송 완료");
 	}
 	
+	/**
+	 * 테스트용 고정 배치 좌표에 연속 공격을 요청한다.
+	 *
+	 * 상대방이 테스트용 일괄 배치 기능을 사용하고
+	 * 현재 플레이어의 공격 턴인 경우에 사용한다.
+	 *
+	 * @param client 서버에 연결된 게임 클라이언트
+	 * @throws IOException 공격 요청 전송 중 오류 발생 시
+	 */
+	private static void attackAllShips(GameClient client)
+	        throws IOException {
+
+	    // 전함 공격
+	    for (int col = 0; col < 4; col++) {
+	        client.attack(0, col);
+	    }
+
+	    // 순양함 공격
+	    for (int col = 6; col < 9; col++) {
+	        client.attack(0, col);
+	    }
+
+	    for (int col = 0; col < 3; col++) {
+	        client.attack(2, col);
+	    }
+
+	    // 구축함 공격
+	    client.attack(2, 5);
+	    client.attack(2, 6);
+
+	    client.attack(4, 0);
+	    client.attack(4, 1);
+
+	    client.attack(4, 4);
+	    client.attack(4, 5);
+
+	    // 잠수함 공격
+	    client.attack(6, 0);
+	    client.attack(6, 3);
+	    client.attack(6, 6);
+	    client.attack(8, 0);
+
+	    System.out.println("연속 공격 요청 전송 완료");
+	}
+	
 
     /**
      * 네트워크 통신 테스트를 실행한다.
@@ -103,6 +148,8 @@ public class NetworkTest {
                 System.out.println("5. 함선 배치");
                 System.out.println("6. 함선 이동 및 회전");
                 System.out.println("7. 테스트용 함선 일괄 배치");
+                System.out.println("8. 공격");
+                System.out.println("9. 테스트용 연속 공격");
                 
 
                 String command = scanner.nextLine();
@@ -204,6 +251,32 @@ public class NetworkTest {
                     case "7":
 
                         placeAllShips(client);
+
+                        break;
+                        
+                    case "8": {
+
+                        try {
+
+                            System.out.print("공격할 행 좌표: ");
+                            int row = Integer.parseInt(scanner.nextLine());
+
+                            System.out.print("공격할 열 좌표: ");
+                            int col = Integer.parseInt(scanner.nextLine());
+
+                            client.attack(row, col);
+
+                        } catch (IllegalArgumentException e) {
+
+                            System.out.println("잘못된 공격 좌표입니다.");
+                        }
+
+                        break;
+                    }
+
+                    case "9":
+
+                        attackAllShips(client);
 
                         break;
 

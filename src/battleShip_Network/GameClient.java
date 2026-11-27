@@ -319,4 +319,23 @@ public class GameClient {
 
         sendMessage(message);
     }
+    
+    /**
+     * 서버에 상대방 보드에 대한 공격을 요청한다.
+     *
+     * @param row 공격할 행 좌표
+     * @param col 공격할 열 좌표
+     * @throws IOException 공격 요청 전송 중 오류 발생 시
+     */
+    public void attack(int row, int col)
+            throws IOException {
+
+        Message message =
+                new Message(MessageType.ATTACK);
+
+        message.put("row", String.valueOf(row));
+        message.put("col", String.valueOf(col));
+
+        sendMessage(message);
+    }
 }
