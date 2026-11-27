@@ -33,6 +33,22 @@ public class GameClient {
 
     /** 서버 연결 상태 */
     private volatile boolean connected = false;
+    
+    
+    
+    /**
+     * 서버에 플레이어 등록을 요청한다.
+     *
+     * @throws IOException 메시지 전송 중 오류 발생 시
+     */
+    public void registerPlayer() throws IOException {
+
+        Message message =
+                new Message(MessageType.REGISTER_PLAYER);
+
+        sendMessage(message);
+    }
+    
 
     /**
      * 게임 클라이언트 객체를 생성한다.
@@ -42,7 +58,22 @@ public class GameClient {
     public GameClient(NetworkListener listener) {
         this.listener = listener;
     }
+    
+    
+    /**
+     * 서버에 플레이어 준비 완료를 요청한다.
+     *
+     * @throws IOException 메시지 전송 중 오류 발생 시
+     */
+    public void setReady() throws IOException {
 
+        Message message =
+                new Message(MessageType.READY);
+
+        sendMessage(message);
+    }
+
+    
     /**
      * 지정된 IP 주소와 포트를 사용하여 서버에 연결한다.
      *

@@ -102,6 +102,7 @@ public class ClientHandler implements Runnable {
 
     /**
      * 클라이언트로부터 수신한 메시지를 처리한다.
+     * 메시지 유형에 따라 서버의 해당 기능을 호출한다.
      *
      * @param message 클라이언트가 전송한 메시지
      * @throws IOException 메시지 송신 중 오류 발생 시
@@ -112,29 +113,60 @@ public class ClientHandler implements Runnable {
         System.out.println("수신 메시지: "
                 + message.getType());
 
-        if (message.getType() == MessageType.CONNECT) {
-
-            Message response =
-                    new Message(MessageType.CONNECT_RESULT);
-
-            response.put("success", "true");
-            response.put("message", "서버 연결 성공");
-
-            sendMessage(response);
-
-        } else if (message.getType()
-                == MessageType.DISCONNECT) {
-
-            close();
-
-        } else {
+        if (message.getType() == null) {
 
             Message response =
                     new Message(MessageType.ERROR);
 
-            response.put("message", "아직 지원하지 않는 요청");
+            response.put("message", "메시지 유형이 없습니다.");
 
             sendMessage(response);
+            return;
+        }
+
+        switch (message.getType()) {
+
+            case CONNECT:
+
+                Message response =
+                        new Message(MessageType.CONNECT_RESULT);
+
+                response.put("success", "true");
+                response.put("message", "서버 연결 성공");
+
+                sendMessage(response);
+
+                break;
+
+            case REGISTER_PLAYER:
+
+                server.registerPlayer(this);
+
+                break;
+
+            case READY:
+
+                server.setPlayerReady(this);
+
+                break;
+
+            case DISCONNECT:
+
+                close();
+
+                break;
+
+            default:
+
+                Message error =
+                        new Message(MessageType.ERROR);
+
+                error.put("message",
+                        "아직 지원하지 않는 요청");
+
+                sendMessage(error);
+
+                break;
         }
     }
 
