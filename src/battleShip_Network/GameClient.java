@@ -11,6 +11,9 @@ import java.net.Socket;
 import battleShip_DTOs.Message;
 import battleShip_Enums.MessageType;
 
+import battleShip_Enums.ShipType;
+import battleShip_Enums.Direction;
+
 /**
  * 배틀쉽 게임 서버에 접속하는 클라이언트 클래스이다.
  *
@@ -261,5 +264,59 @@ public class GameClient {
      */
     public boolean isConnected() {
         return connected;
+    }
+    
+    /**
+     * 서버에 새로운 함선의 배치를 요청한다.
+     *
+     * @param type 배치할 함선의 종류
+     * @param row 시작 행 좌표
+     * @param col 시작 열 좌표
+     * @param direction 함선 배치 방향
+     * @throws IOException 메시지 전송 중 오류 발생 시
+     */
+    public void placeShip(
+            ShipType type,
+            int row,
+            int col,
+            Direction direction)
+            throws IOException {
+
+        Message message =
+                new Message(MessageType.PLACE_SHIP);
+
+        message.put("shipType", type.name());
+        message.put("row", String.valueOf(row));
+        message.put("col", String.valueOf(col));
+        message.put("direction", direction.name());
+
+        sendMessage(message);
+    }
+    
+    /**
+     * 서버에 기존 함선의 이동 또는 회전을 요청한다.
+     *
+     * @param shipId 이동할 함선의 ID
+     * @param row 새로운 시작 행 좌표
+     * @param col 새로운 시작 열 좌표
+     * @param direction 새로운 함선 방향
+     * @throws IOException 메시지 전송 중 오류 발생 시
+     */
+    public void moveShip(
+            String shipId,
+            int row,
+            int col,
+            Direction direction)
+            throws IOException {
+
+        Message message =
+                new Message(MessageType.MOVE_SHIP);
+
+        message.put("shipId", shipId);
+        message.put("row", String.valueOf(row));
+        message.put("col", String.valueOf(col));
+        message.put("direction", direction.name());
+
+        sendMessage(message);
     }
 }

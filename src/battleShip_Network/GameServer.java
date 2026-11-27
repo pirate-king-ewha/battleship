@@ -15,6 +15,12 @@ import battleShip_DTOs.Message;
 import battleShip_Enums.MessageType;
 import battleShip_Enums.GameState;
 
+import battleShip.Coordinate;
+import battleShip_DTOs.PlacementResult;
+import battleShip_Enums.ShipType;
+import battleShip_Enums.Direction;
+import battleShip_Enums.ErrorCode;
+
 /**
  * 배틀쉽 게임의 서버를 관리하는 클래스이다.
  *
@@ -40,6 +46,7 @@ public class GameServer {
 
     /** 기존 경기의 연결 종료 처리 여부 */
     private boolean resetPending = false;
+    
 
     /**
      * 서버를 실행하고 클라이언트의 접속 요청을 대기한다.
@@ -80,6 +87,7 @@ public class GameServer {
             System.out.println("서버 오류: " + e.getMessage());
         }
     }
+    
 
     /**
      * 연결이 종료된 클라이언트를 목록에서 제거한다.
@@ -120,6 +128,7 @@ public class GameServer {
         System.out.println("현재 접속 인원: "
                 + clients.size());
     }
+    
 
     /**
      * 현재 서버에 연결된 클라이언트 수를 반환한다.
@@ -319,5 +328,160 @@ public class GameServer {
 
         GameServer server = new GameServer();
         server.start();
+    }
+    
+    /**
+     * 클라이언트의 함선 배치 요청을 처리한다.
+     * 기존 GameManager를 통해 배치 가능 여부를 검증하고
+     * 배치 결과를 요청한 클라이언트에게 전송한다.
+     *
+     * @param client 배치를 요청한 클라이언트
+     * @param message 함선 종류, 좌표, 방향 정보
+     * @throws IOException 결과 전송 중 오류 발생 시
+     */
+    public synchronized void placeShip(
+            ClientHandler client, Message message)
+            throws IOException {
+
+        Player player = players.get(client);
+
+        if (player == null || resetPending) {
+
+            sendPlacementResult(client,
+                    new PlacementResult(
+                            false, null,
+                            ErrorCode.INVALID_GAME_STATE));
+
+            return;
+        }
+
+        PlacementResult result;
+
+        try {
+
+            ShipType type =
+                    ShipType.valueOf(message.get("shipType"));
+
+            int row = Integer.parseInt(message.get("row"));
+            int col = Integer.parseInt(message.get("col"));
+
+            Direction direction =
+                    Direction.valueOf(message.get("direction"));
+
+            Coordinate position = new Coordinate(row, col);
+
+            result = gameManager.placeShip(
+                    player.getId(),
+                    type,
+                    position,
+                    direction
+            );
+
+        } catch (IllegalArgumentException |
+                NullPointerException e) {
+
+            result = new PlacementResult(
+                    false, null, ErrorCode.INVALID_INPUT);
+        }
+
+        sendPlacementResult(client, result);
+
+        if (result.isSuccess()) {
+
+            System.out.println("함선 배치 완료: "
+                    + player.getId()
+                    + ", " + result.getShipId());
+        }
+    }
+    
+    /**
+     * 클라이언트의 함선 이동 및 회전 요청을 처리한다.
+     * 함선 ID를 이용하여 기존 함선의 위치와 방향을 변경한다.
+     *
+     * @param client 이동을 요청한 클라이언트
+     * @param message 함선 ID, 새로운 좌표 및 방향 정보
+     * @throws IOException 결과 전송 중 오류 발생 시
+     */
+    public synchronized void moveShip(
+            ClientHandler client, Message message)
+            throws IOException {
+
+        Player player = players.get(client);
+
+        if (player == null || resetPending) {
+
+            sendPlacementResult(client,
+                    new PlacementResult(
+                            false, null,
+                            ErrorCode.INVALID_GAME_STATE));
+
+            return;
+        }
+
+        PlacementResult result;
+
+        try {
+
+            String shipId = message.get("shipId");
+
+            int row = Integer.parseInt(message.get("row"));
+            int col = Integer.parseInt(message.get("col"));
+
+            Direction direction =
+                    Direction.valueOf(message.get("direction"));
+
+            Coordinate position = new Coordinate(row, col);
+
+            result = gameManager.moveShip(
+                    player.getId(),
+                    shipId,
+                    position,
+                    direction
+            );
+
+        } catch (IllegalArgumentException |
+                NullPointerException e) {
+
+            result = new PlacementResult(
+                    false, null, ErrorCode.INVALID_INPUT);
+        }
+
+        sendPlacementResult(client, result);
+
+        if (result.isSuccess()) {
+
+            System.out.println("함선 이동 완료: "
+                    + player.getId()
+                    + ", " + result.getShipId());
+        }
+    }
+    
+    
+    /**
+     * 함선 배치 및 이동 결과를 클라이언트에게 전송한다.
+     *
+     * @param client 결과를 수신할 클라이언트
+     * @param result 함선 배치 또는 이동 처리 결과
+     * @throws IOException 메시지 전송 중 오류 발생 시
+     */
+    private void sendPlacementResult(
+            ClientHandler client,
+            PlacementResult result)
+            throws IOException {
+
+        Message response =
+                new Message(MessageType.PLACEMENT_RESULT);
+
+        response.put("success",
+                String.valueOf(result.isSuccess()));
+
+        response.put("shipId", result.getShipId());
+
+        response.put("errorCode",
+                result.getErrorCode() == null
+                        ? null
+                        : result.getErrorCode().name());
+
+        client.sendMessage(response);
     }
 }

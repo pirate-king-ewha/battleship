@@ -155,6 +155,20 @@ public class ClientHandler implements Runnable {
                 close();
 
                 break;
+                
+                
+            case PLACE_SHIP:
+
+                server.placeShip(this, message);
+
+                break;
+
+            case MOVE_SHIP:
+
+                server.moveShip(this, message);
+
+                break;
+                
 
             default:
 

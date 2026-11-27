@@ -6,11 +6,51 @@ import java.util.Scanner;
 import battleShip_DTOs.Message;
 import battleShip_Enums.MessageType;
 
+import battleShip_Enums.ShipType;
+import battleShip_Enums.Direction;
+
 /**
  * GUI 없이 서버 연결, 플레이어 등록 및 준비 상태
  * 송수신 기능을 테스트하기 위한 클래스이다.
  */
 public class NetworkTest {
+	
+	/**
+	 * 네트워크 통합 테스트를 위해 모든 함선을
+	 * 미리 지정된 좌표에 일괄 배치하도록 요청한다.
+	 *
+	 * 기존 GameClient의 함선 배치 메서드를 사용하여
+	 * 각 함선의 배치 요청을 서버에 전송한다.
+	 *
+	 * @param client 서버에 연결된 게임 클라이언트
+	 * @throws IOException 배치 요청 전송 중 오류 발생 시
+	 */
+	private static void placeAllShips(GameClient client)
+	        throws IOException {
+
+	    Direction dir = Direction.HORIZONTAL;
+
+	    // 전함 1개
+	    client.placeShip(ShipType.BATTLESHIP, 0, 0, dir);
+
+	    // 순양함 2개
+	    client.placeShip(ShipType.CRUISER, 0, 6, dir);
+	    client.placeShip(ShipType.CRUISER, 2, 0, dir);
+
+	    // 구축함 3개
+	    client.placeShip(ShipType.DESTROYER, 2, 5, dir);
+	    client.placeShip(ShipType.DESTROYER, 4, 0, dir);
+	    client.placeShip(ShipType.DESTROYER, 4, 4, dir);
+
+	    // 잠수함 4개
+	    client.placeShip(ShipType.SUBMARINE, 6, 0, dir);
+	    client.placeShip(ShipType.SUBMARINE, 6, 3, dir);
+	    client.placeShip(ShipType.SUBMARINE, 6, 6, dir);
+	    client.placeShip(ShipType.SUBMARINE, 8, 0, dir);
+
+	    System.out.println("함선 10개 배치 요청 전송 완료");
+	}
+	
 
     /**
      * 네트워크 통신 테스트를 실행한다.
@@ -60,6 +100,10 @@ public class NetworkTest {
                 System.out.println("2. 연결 종료");
                 System.out.println("3. 플레이어 등록");
                 System.out.println("4. 준비 완료");
+                System.out.println("5. 함선 배치");
+                System.out.println("6. 함선 이동 및 회전");
+                System.out.println("7. 테스트용 함선 일괄 배치");
+                
 
                 String command = scanner.nextLine();
 
@@ -89,6 +133,77 @@ public class NetworkTest {
                     case "4":
 
                         client.setReady();
+
+                        break;
+                        
+                    case "5": {
+
+                        try {
+
+                            System.out.print(
+                                    "함선 종류(BATTLESHIP/CRUISER/"
+                                    + "DESTROYER/SUBMARINE): ");
+
+                            ShipType type =
+                                    ShipType.valueOf(
+                                            scanner.nextLine().trim().toUpperCase());
+
+                            System.out.print("행 좌표: ");
+                            int row = Integer.parseInt(scanner.nextLine());
+
+                            System.out.print("열 좌표: ");
+                            int col = Integer.parseInt(scanner.nextLine());
+
+                            System.out.print(
+                                    "방향(HORIZONTAL/VERTICAL): ");
+
+                            Direction direction =
+                                    Direction.valueOf(
+                                            scanner.nextLine().trim().toUpperCase());
+
+                            client.placeShip(type, row, col, direction);
+
+                        } catch (IllegalArgumentException e) {
+
+                            System.out.println("잘못된 배치 입력입니다.");
+                        }
+
+                        break;
+                    }
+
+                    case "6": {
+
+                        try {
+
+                            System.out.print("함선 ID: ");
+                            String shipId = scanner.nextLine();
+
+                            System.out.print("새로운 행 좌표: ");
+                            int row = Integer.parseInt(scanner.nextLine());
+
+                            System.out.print("새로운 열 좌표: ");
+                            int col = Integer.parseInt(scanner.nextLine());
+
+                            System.out.print(
+                                    "방향(HORIZONTAL/VERTICAL): ");
+
+                            Direction direction =
+                                    Direction.valueOf(
+                                            scanner.nextLine().trim().toUpperCase());
+
+                            client.moveShip(shipId, row, col, direction);
+
+                        } catch (IllegalArgumentException e) {
+
+                            System.out.println("잘못된 이동 입력입니다.");
+                        }
+
+                        break;
+                    }
+                    
+                    case "7":
+
+                        placeAllShips(client);
 
                         break;
 
