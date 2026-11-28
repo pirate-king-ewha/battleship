@@ -2,6 +2,8 @@ package battleShip_Controllers;
 
 import battleShip.Player;
 import battleShip_Enums.GameState;
+import java.util.Random;
+import battleShip_DTOs.DiceResult;
 
 /**
  * 플레이어 등록, 준비 상태 및 게임 시작을 관리한다.
@@ -99,16 +101,67 @@ public class SetupController {
             }
         }
 
+        DiceResult result = rollDiceForFirstTurn();
+
+        if (result == null) {
+            return;
+        }
+
         context.gameState = GameState.PLAYING;
-
-        // 현재는 첫 번째 등록 플레이어가 선공한다.
-        // Currently, the first registered player attacks first.
-        context.currentTurnPlayerId =
-            context.players.get(0).getId();
-
-        context.startedAtMillis =
-            System.currentTimeMillis();
-
+        context.currentTurnPlayerId = result.getFirstPlayerId();
+        context.startedAtMillis = System.currentTimeMillis();
         context.totalTurns = 1;
+    }
+    
+    /**
+     * 동점이 나오지 않을 때까지 주사위를 굴려 선공을 결정한다.
+     * Rolls dice until there is no tie and decides the first player.
+     */
+    private DiceResult rollDiceForFirstTurn() {
+
+        if (context.players.size() != 2) {
+            return null;
+        }
+
+        Player player1 = context.players.get(0);
+        Player player2 = context.players.get(1);
+
+        Random random = new Random();
+
+        int roll1;
+        int roll2;
+
+        do {
+            roll1 = random.nextInt(6) + 1;
+            roll2 = random.nextInt(6) + 1;
+        } while (roll1 == roll2);
+
+        String firstPlayerId;
+
+        if (roll1 > roll2) {
+            firstPlayerId = player1.getId();
+        } else {
+            firstPlayerId = player2.getId();
+        }
+
+        DiceResult result = new DiceResult(
+            player1.getId(),
+            player2.getId(),
+            roll1,
+            roll2,
+            firstPlayerId
+        );
+
+        context.diceResult = result;
+
+        return result;
+    }
+    
+    /**
+     * 최근 주사위 결과를 반환한다.
+     * Returns the latest dice result.
+     */
+    public DiceResult getDiceResult() {
+        return context.getDiceResult();
     }
 }

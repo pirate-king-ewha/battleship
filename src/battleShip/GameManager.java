@@ -9,6 +9,7 @@ import battleShip_DTOs.AttackResult;
 import battleShip_DTOs.BoardView;
 import battleShip_DTOs.GameResult;
 import battleShip_DTOs.PlacementResult;
+import battleShip_DTOs.DiceResult;
 
 import battleShip_Enums.AttackStatus;
 import battleShip_Enums.Direction;
@@ -75,6 +76,14 @@ public class GameManager {
      */
     public void startGame() {
         setupController.startGame();
+    }
+    
+    /**
+     * 주사위 선공 결정 결과를 반환한다.
+     * Returns the dice result for the first turn.
+     */
+    public DiceResult getDiceResult() {
+        return setupController.getDiceResult();
     }
 
     // ===== 함선 배치 / Ship Placement =====
