@@ -823,7 +823,7 @@ public class MainFrame extends JFrame {
             showMatchHistoryDialog();
             // After closing the story, return to the main screen to avoid being left on a dead field
             rootCardLayout.show(rootContainer, "HOME");
-        } else if (choice == 2) {
+        } else {
         	rootCardLayout.show(rootContainer, "HOME");
         }
     }
