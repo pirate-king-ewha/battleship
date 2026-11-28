@@ -7,6 +7,7 @@ import java.util.UUID;
 import battleShip.Player;
 import battleShip_DTOs.GameResult;
 import battleShip_Enums.GameState;
+import battleShip_DTOs.DiceResult;
 
 /**
  * Controller들이 공유하는 게임 상태와 데이터를 관리한다.
@@ -23,6 +24,7 @@ public class GameContext {
     int totalTurns;
     String gameId;
     GameResult gameResult;
+    DiceResult diceResult;
 
     public GameContext(int boardSize) {
 
@@ -48,6 +50,7 @@ public class GameContext {
         startedAtMillis = 0;
         totalTurns = 0;
         gameResult = null;
+        diceResult = null;
 
         gameId = UUID.randomUUID().toString();
     }
@@ -104,5 +107,9 @@ public class GameContext {
 
     public String getGameId() {
         return gameId;
+    }
+    
+    public DiceResult getDiceResult() {
+        return diceResult;
     }
 }
