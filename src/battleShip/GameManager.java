@@ -15,6 +15,7 @@ import battleShip_Enums.AttackStatus;
 import battleShip_Enums.Direction;
 import battleShip_Enums.GameState;
 import battleShip_Enums.ShipType;
+import battleShip_Enums.GameMode;
 
 /**
  * 게임의 통합 진입점으로, 각 Controller에 기능을 위임한다.
@@ -28,14 +29,22 @@ public class GameManager {
     private final BattleController battleController;
 
     public GameManager() {
-        this(10);
+        this(10, GameMode.PVP);
     }
 
     public GameManager(int boardSize) {
+        this(boardSize, GameMode.PVP);
+    }
+
+    public GameManager(GameMode gameMode) {
+        this(10, gameMode);
+    }
+
+    public GameManager(int boardSize, GameMode gameMode) {
 
         // 모든 Controller가 하나의 GameContext를 공유한다.
         // All controllers share a single GameContext.
-        context = new GameContext(boardSize);
+        context = new GameContext(boardSize, gameMode);
 
         setupController = new SetupController(context);
         placementController = new PlacementController(context);
@@ -168,6 +177,22 @@ public class GameManager {
 
     public GameState getGameState() {
         return context.getGameState();
+    }
+    
+    /**
+     * 현재 대전 모드를 반환한다.
+     * Returns the current game mode.
+     */
+    public GameMode getGameMode() {
+        return context.getGameMode();
+    }
+
+    /**
+     * 컴퓨터 플레이어의 ID를 반환한다.
+     * Returns the computer player's ID.
+     */
+    public String getBotPlayerId() {
+        return context.getBotPlayerId();
     }
 
     /**
