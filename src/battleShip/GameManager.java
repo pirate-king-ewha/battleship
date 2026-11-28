@@ -125,6 +125,10 @@ public class GameManager {
         battleController.updateTurn(status);
     }
 
+    public GameResult surrender(String playerId) {
+        return battleController.surrender(playerId);
+    }
+
     public boolean isGameOver() {
         return battleController.isGameOver();
     }

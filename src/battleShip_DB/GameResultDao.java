@@ -13,11 +13,50 @@ public class GameResultDao {
 
     /** 같은 경기 ID를 다시 저장하면 기본 키 중복 예외가 발생한다. */
     public void save(GameResult result) throws SQLException {
+        try (Connection connection = DatabaseConnection.open()) {
+            insert(connection, result);
+        }
+    }
+
+    public void saveBotMatch(GameResult result, String accountId, String localSlot) throws SQLException {
+        boolean won = localSlot.equals(result.getWinnerId());
+        GameResult recorded = new GameResult(result.getGameId(), won ? accountId : "[BOT]",
+                won ? "[BOT]" : accountId, result.getDurationSeconds(), result.getTotalTurns(), result.getFinishedAt());
+        try (Connection c = DatabaseConnection.open()) {
+            c.setAutoCommit(false);
+            try {
+                insert(c, recorded);
+                try (PreparedStatement link = c.prepareStatement("INSERT INTO game_accounts(game_id,user_id) VALUES (?,?)")) {
+                    link.setString(1, result.getGameId());
+                    link.setString(2, accountId);
+                    link.executeUpdate();
+                }
+                c.commit();
+            } catch (SQLException ex) {
+                c.rollback();
+                if (ex.getErrorCode() == 1062 && alreadyRecorded(c, recorded, accountId)) return;
+                throw ex;
+            }
+        }
+    }
+
+    private boolean alreadyRecorded(Connection c, GameResult result, String accountId) throws SQLException {
+        String sql = "SELECT 1 FROM game_results JOIN game_accounts USING(game_id) "
+                + "WHERE game_id=? AND user_id=? AND winner_id=? AND loser_id=?";
+        try (PreparedStatement s = c.prepareStatement(sql)) {
+            s.setString(1, result.getGameId());
+            s.setString(2, accountId);
+            s.setString(3, result.getWinnerId());
+            s.setString(4, result.getLoserId());
+            try (ResultSet rows = s.executeQuery()) { return rows.next(); }
+        }
+    }
+
+    private void insert(Connection connection, GameResult result) throws SQLException {
         String sql = "INSERT INTO game_results (" + COLUMNS + ") VALUES (?, ?, ?, ?, ?, ?)";
         LocalDateTime finishedAt = LocalDateTime.parse(result.getFinishedAt())
                 .truncatedTo(ChronoUnit.MICROS);
-        try (Connection connection = DatabaseConnection.open();
-             PreparedStatement statement = connection.prepareStatement(sql)) {
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, result.getGameId());
             statement.setString(2, result.getWinnerId());
             statement.setString(3, result.getLoserId());
@@ -29,15 +68,26 @@ public class GameResultDao {
     }
 
     public List<GameResult> findRecent(int limit) throws SQLException {
+        return recent(null, limit);
+    }
+
+    public List<GameResult> findForAccount(String id, int limit) throws SQLException {
+        return recent(java.util.Objects.requireNonNull(id), limit);
+    }
+
+    private List<GameResult> recent(String id, int limit) throws SQLException {
         if (limit < 1) {
             throw new IllegalArgumentException("조회 건수는 1 이상이어야 합니다.");
         }
         String sql = "SELECT " + COLUMNS + " FROM game_results "
+                + (id == null ? "" : "JOIN game_accounts USING(game_id) WHERE user_id=? ")
                 + "ORDER BY finished_at DESC, game_id DESC LIMIT ?";
         List<GameResult> results = new ArrayList<>();
         try (Connection connection = DatabaseConnection.open();
              PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setInt(1, limit);
+            int index = 1;
+            if (id != null) statement.setString(index++, id);
+            statement.setInt(index, limit);
             try (ResultSet rows = statement.executeQuery()) {
                 while (rows.next()) {
                     results.add(new GameResult(
