@@ -3,6 +3,12 @@ package com.battleship.view;
 import battleShip.Coordinate;
 import battleShip.GameManager;
 import battleShip.Player;
+import battleShip_DB.UserDao;
+import battleShip_DB.GameResultDao;
+import battleShip_DTOs.GameResult;
+import java.util.Arrays;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
 import battleShip_DTOs.AttackResult;
 import battleShip_DTOs.PlacementResult;
 import battleShip_Enums.AttackStatus;
@@ -28,7 +34,9 @@ public class MainFrame extends JFrame {
     private CardLayout rootCardLayout;
     
     //home screen
-    private JTextField nicknameField;
+    private String accountId;
+    private final UserDao users = new UserDao();
+    private final GameResultDao results = new GameResultDao();
     private JRadioButton pvpModeRadio;
     private JRadioButton pveModeRadio;
     private boolean isBotMode = true;
@@ -149,13 +157,38 @@ public class MainFrame extends JFrame {
         
         JPanel nickPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 5));
         nickPanel.setBackground(Color.WHITE);
-        JLabel nickLabel = new JLabel("Captain Nickname:");
-        nickLabel.setFont(new Font("SansSerif", Font.BOLD, 14));
-        nicknameField = new JTextField("Tomy", 15);
-        nicknameField.setFont(new Font("SansSerif", Font.PLAIN, 14));
-        nickPanel.add(nickLabel);
-        nickPanel.add(nicknameField);
-        
+        JTextField idField = new JTextField(12);
+        JPasswordField passwordField = new JPasswordField(12);
+        JButton signup = new JButton("회원가입");
+        JButton login = new JButton("로그인");
+        JLabel signedIn = new JLabel("로그인 필요");
+        nickPanel.add(new JLabel("ID"));
+        nickPanel.add(idField);
+        nickPanel.add(new JLabel("Password"));
+        nickPanel.add(passwordField);
+        nickPanel.add(signup);
+        nickPanel.add(login);
+        nickPanel.add(signedIn);
+        signup.addActionListener(e -> {
+            String id = idField.getText();
+            char[] password = passwordField.getPassword();
+            passwordField.setText("");
+            if (databaseTask(() -> {
+                try { users.register(id, password); return Boolean.TRUE; }
+                finally { Arrays.fill(password, (char) 0); }
+            }) != null) JOptionPane.showMessageDialog(this, "가입되었습니다. 로그인해 주세요.");
+        });
+        login.addActionListener(e -> {
+            String id = idField.getText();
+            char[] password = passwordField.getPassword();
+            passwordField.setText("");
+            accountId = databaseTask(() -> {
+                try { return users.login(id, password); }
+                finally { Arrays.fill(password, (char) 0); }
+            });
+            signedIn.setText(accountId == null ? "로그인 필요" : accountId + " 로그인 중");
+        });
+
         JPanel modePanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 15, 5));
         modePanel.setBackground(Color.WHITE);
         modePanel.setBorder(BorderFactory.createTitledBorder("Select Game Mode"));
@@ -202,8 +235,8 @@ public class MainFrame extends JFrame {
     }
     
     private void startNewSessionFromHome() {
-    	String input = nicknameField.getText();
-        playerNickname = (input != null && !input.trim().isEmpty()) ? input.trim() : "Captain";
+        if (!requireLogin()) return;
+        playerNickname = accountId;
         isBotMode = pveModeRadio.isSelected();
         
         setTitle("해적왕 - Battleship (" + playerNickname + ")");
@@ -780,11 +813,24 @@ public class MainFrame extends JFrame {
         	
             topStatusLabel.setText("SURRENDERED! Match ended.");
             topStatusLabel.setForeground(Color.RED);
+            gameManager.surrender(localPlayer.getId());
             showGameOverDialog(false, "You surrendered the match.");
         }
     }
     
     private void showGameOverDialog(boolean isVictory, String reason) {
+        if (isBotMode) {
+            GameResult result = gameManager.finishGame(isVictory ? localPlayer.getId() : opponentPlayer.getId());
+            if (result != null) {
+                while (databaseTask(() -> {
+                    results.saveBotMatch(result, accountId, localPlayer.getId());
+                    return Boolean.TRUE;
+                }) == null) {
+                    if (JOptionPane.showConfirmDialog(this, "전적 저장을 다시 시도할까요?", "저장 실패",
+                            JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) break;
+                }
+            }
+        }
     	long durationSec = (battleStartTimeMs == 0L) ? 0 : (System.currentTimeMillis() - battleStartTimeMs) / 1000;
         double accuracy = (totalShots == 0) ? 0.0 : (hitShots * 100.0 / totalShots);
 
@@ -821,22 +867,54 @@ public class MainFrame extends JFrame {
             resetForRematch();
         } else if (choice == 1) {
             showMatchHistoryDialog();
-            // After closing the story, return to the main screen to avoid being left on a dead field
+        //After closing match history, return to the main screen to avoid being left on a dead field
             rootCardLayout.show(rootContainer, "HOME");
         } else {
-        	rootCardLayout.show(rootContainer, "HOME");
+            rootCardLayout.show(rootContainer, "HOME");
         }
     }
     
-    //Match History table dialog ready to connect with GameResultDAO.findRecent(limit) via SwingWorker
-    private void showMatchHistoryDialog() {
-    	String[] columns = {"Winner", "Loser", "Duration (s)", "Total Turns", "Finished At"};
-        Object[][] sampleData = {
-                {playerNickname, "Bot_Opponent", 142, 28, "2026-11-22 14:30:00"},
-                {"player1", "player2", 180, 12, "2026-11-19 10:00:00"}
+    private boolean requireLogin() {
+        if (accountId != null) return true;
+        JOptionPane.showMessageDialog(this, "먼저 로그인해 주세요.");
+        return false;
+    }
+
+    private <T> T databaseTask(Callable<T> task) {
+        JDialog progress = new JDialog(this, "Database", true);
+        progress.add(new JLabel("  처리 중입니다…  ", SwingConstants.CENTER));
+        progress.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
+        progress.pack();
+        progress.setLocationRelativeTo(this);
+        SwingWorker<T, Void> worker = new SwingWorker<>() {
+            protected T doInBackground() throws Exception { return task.call(); }
+            protected void done() { progress.dispose(); }
         };
-        
-        JTable table = new JTable(new DefaultTableModel(sampleData, columns));
+        worker.execute();
+        progress.setVisible(true);
+        try {
+            return worker.get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            JOptionPane.showMessageDialog(this, cause instanceof IllegalArgumentException
+                    || cause instanceof IllegalStateException ? cause.getMessage() : "DB 연결 및 테이블 설정을 확인하세요.");
+        }
+        return null;
+    }
+
+    private void showMatchHistoryDialog() {
+        if (!requireLogin()) return;
+        var history = databaseTask(() -> results.findForAccount(accountId, 50));
+        if (history == null) return;
+        String[] columns = {"Winner", "Loser", "Duration (s)", "Total Turns", "Finished At"};
+        DefaultTableModel model = new DefaultTableModel(columns, 0);
+        for (GameResult game : history) {
+            model.addRow(new Object[]{game.getWinnerId(), game.getLoserId(), game.getDurationSeconds(),
+                    game.getTotalTurns(), game.getFinishedAt()});
+        }
+        JTable table = new JTable(model);
         table.setEnabled(false);
         JScrollPane scrollPane = new JScrollPane(table);
         scrollPane.setPreferredSize(new Dimension(520, 200));

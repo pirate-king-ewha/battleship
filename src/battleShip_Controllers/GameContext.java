@@ -6,7 +6,10 @@ import java.util.UUID;
 
 import battleShip.Player;
 import battleShip_DTOs.GameResult;
+import battleShip_DTOs.DiceResult;
 import battleShip_Enums.GameState;
+import battleShip_Enums.GameMode;
+
 
 /**
  * Controller들이 공유하는 게임 상태와 데이터를 관리한다.
@@ -16,6 +19,7 @@ public class GameContext {
 
     final int boardSize;
     final List<Player> players;
+    final GameMode gameMode;
 
     GameState gameState;
     String currentTurnPlayerId;
@@ -23,16 +27,27 @@ public class GameContext {
     int totalTurns;
     String gameId;
     GameResult gameResult;
+    DiceResult diceResult;
 
     public GameContext(int boardSize) {
+        this(boardSize, GameMode.PVP);
+    }
+
+    public GameContext(int boardSize, GameMode gameMode) {
 
         if (boardSize <= 0) {
             throw new IllegalArgumentException(
                 "Board size must be positive.");
         }
 
+        if (gameMode == null) {
+            throw new IllegalArgumentException(
+                "Game mode must not be null.");
+        }
+
         this.boardSize = boardSize;
         this.players = new ArrayList<>();
+        this.gameMode = gameMode;
     }
 
     // ===== 게임 초기화 / Game Reset =====
@@ -48,6 +63,7 @@ public class GameContext {
         startedAtMillis = 0;
         totalTurns = 0;
         gameResult = null;
+        diceResult = null;
 
         gameId = UUID.randomUUID().toString();
     }
@@ -104,5 +120,30 @@ public class GameContext {
 
     public String getGameId() {
         return gameId;
+    }
+    
+    public DiceResult getDiceResult() {
+        return diceResult;
+    }
+    
+    /**
+     * 현재 대전 모드를 반환한다.
+     * Returns the current game mode.
+     */
+    public GameMode getGameMode() {
+        return gameMode;
+    }
+
+    /**
+     * 컴퓨터 플레이어의 ID를 반환한다.
+     * Returns the computer player's ID.
+     */
+    public String getBotPlayerId() {
+
+        if (gameMode != GameMode.PVE || players.size() != 2) {
+            return null;
+        }
+
+        return players.get(1).getId();
     }
 }
