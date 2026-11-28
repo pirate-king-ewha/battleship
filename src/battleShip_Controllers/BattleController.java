@@ -166,4 +166,43 @@ public class BattleController {
 
         return views;
     }
+    
+    // ===== 보드 상태 조회 / Board View Access =====
+
+    /**
+     * 자신의 전체 보드 상태를 반환한다.
+     * Returns the player's full board view.
+     */
+    public BoardView getOwnBoardView(String playerId) {
+
+        Player player = context.findPlayer(playerId);
+
+        if (player == null) {
+            return null;
+        }
+
+        return player.getBoard().getOwnBoardView();
+    }
+
+    /**
+     * 상대방의 미공격 함선 위치를 제외한 보드를 반환한다.
+     * Returns the opponent's public board view, hiding unhit ships.
+     */
+    public BoardView getOpponentBoardView(String playerId) {
+
+        Player player = context.findPlayer(playerId);
+
+        if (player == null) {
+            return null;
+        }
+
+        Player opponent = context.findOpponent(playerId);
+
+        if (opponent == null) {
+            return null;
+        }
+
+        return opponent.getBoard().getPublicBoardView();
+    }
+    
 }

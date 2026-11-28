@@ -164,4 +164,22 @@ public class GameManager {
     public String getGameId() {
         return context.getGameId();
     }
+    
+    // ===== 보드 상태 조회 / Board View Access =====
+
+    /**
+     * 자신의 전체 보드를 반환하며, 플레이어가 없으면 null을 반환한다.
+     * Returns the player's full board, or null if not found.
+     */
+    public BoardView getOwnBoardView(String playerId) {
+        return battleController.getOwnBoardView(playerId);
+    }
+
+    /**
+     * 상대방의 공개 보드를 반환하며, 조회 불가 시 null을 반환한다.
+     * Returns the opponent's public board, or null if unavailable.
+     */
+    public BoardView getOpponentBoardView(String playerId) {
+        return battleController.getOpponentBoardView(playerId);
+    }
 }
