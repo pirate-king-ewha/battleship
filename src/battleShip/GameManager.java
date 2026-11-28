@@ -4,6 +4,7 @@ import battleShip_Controllers.GameContext;
 import battleShip_Controllers.SetupController;
 import battleShip_Controllers.PlacementController;
 import battleShip_Controllers.BattleController;
+import battleShip_Controllers.BotController;
 
 import battleShip_DTOs.AttackResult;
 import battleShip_DTOs.BoardView;
@@ -27,6 +28,7 @@ public class GameManager {
     private final SetupController setupController;
     private final PlacementController placementController;
     private final BattleController battleController;
+    private final BotController botController;
 
     public GameManager() {
         this(10, GameMode.PVP);
@@ -49,6 +51,9 @@ public class GameManager {
         setupController = new SetupController(context);
         placementController = new PlacementController(context);
         battleController = new BattleController(context);
+
+        // 추가
+        botController = new BotController(context, battleController);
 
         initializeGame();
     }
@@ -133,6 +138,14 @@ public class GameManager {
             String playerId, Coordinate target) {
 
         return battleController.attack(playerId, target);
+    }
+    
+    /**
+     * 컴퓨터의 자동 공격을 수행한다.
+     * Performs an automatic attack by the computer.
+     */
+    public AttackResult performBotAttack() {
+        return botController.performBotAttack();
     }
 
     /**
