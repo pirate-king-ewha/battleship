@@ -125,6 +125,17 @@ public class BattleController {
             return null;
         }
 
+        return recordResult(winner, loser);
+    }
+
+    public GameResult surrender(String playerId) {
+        Player loser = context.findPlayer(playerId);
+        Player winner = context.findOpponent(playerId);
+        if (context.gameState != GameState.PLAYING || loser == null || winner == null) return null;
+        return recordResult(winner, loser);
+    }
+
+    private GameResult recordResult(Player winner, Player loser) {
         long durationSeconds =
             (System.currentTimeMillis()
             - context.startedAtMillis) / 1000;
