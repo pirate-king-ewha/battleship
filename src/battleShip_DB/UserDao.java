@@ -3,7 +3,6 @@ package battleShip_DB;
 import java.security.*;
 import java.sql.*;
 import java.util.Arrays;
-import java.util.Locale;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 
@@ -12,7 +11,7 @@ public final class UserDao {
         if (input == null || !input.trim().matches("[A-Za-z0-9_]{1,64}")) {
             throw new IllegalArgumentException("ID는 영문, 숫자, 밑줄 1~64자로 입력하세요.");
         }
-        return input.trim().toLowerCase(Locale.ROOT);
+        return input.trim();
     }
 
     private static byte[] hash(char[] password, byte[] salt) {
