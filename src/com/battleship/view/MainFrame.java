@@ -1,5 +1,7 @@
 package com.battleship.view;
 
+import battleShip_DTOs.DiceResult;
+import battleShip_Enums.GameMode;
 import battleShip.Coordinate;
 import battleShip.GameManager;
 import battleShip.Player;
@@ -377,9 +379,25 @@ public class MainFrame extends JFrame {
                         updateTurnBorders();
                         switchSouthPanel("BATTLE");
                         openStickerBtn.setVisible(true);
-
-                        topStatusLabel.setText("BATTLE STARTED! Your Turn - Attack ENEMY OCEAN!");
-                        topStatusLabel.setForeground(new Color(39, 174, 96));
+                        
+                        //check who won the dice roll
+                        DiceResult dice = gameManager.getDiceResult();
+                        boolean isMyTurn = localPlayer.getId().equals(gameManager.getCurrentTurnPlayerId());
+                        
+                        String diceInfo = (dice != null)
+                        		? String.format("[Dice: You %d vs Enemy %d] ", dice.getPlayer1Roll(), dice.getPlayer2Roll())
+                        		: "";
+                        
+                        if (isMyTurn) {
+                        	topStatusLabel.setText("BATTLE STARTED! You won the dice roll - Attack ENEMY OCEAN!");
+                        	topStatusLabel.setForeground(new Color(39, 174, 96));
+                        } else {
+                        	topStatusLabel.setText("BATTLE STARTED! Opponent won the dice roll - Enemy's turn...");
+                        	topStatusLabel.setForeground(new Color(211, 84, 0));
+                        	if (isBotMode) {
+                        		startBotTurnWithTimer();
+                        	}
+                        }
                     } else {
                         palettePanel.setStatus("Error: Not all ships are placed!", Color.RED);
                     }
@@ -514,7 +532,7 @@ public class MainFrame extends JFrame {
             botTurnTimer.stop();
         }
     	
-    	gameManager = new GameManager(10);
+    	gameManager = new GameManager(10, isBotMode ? GameMode.PVE : GameMode.PVP);
         localPlayer = gameManager.registerPlayer();
         opponentPlayer = gameManager.registerPlayer();
         placedShips.clear();
@@ -929,21 +947,23 @@ public class MainFrame extends JFrame {
     
     //bot turn so we can play a full match locally before Socket integration
     private void startBotTurnWithTimer() {
-    	Random rand = new Random();
     	botTurnTimer = new Timer(600, e-> {
     		if (gameManager.isGameOver() || !opponentPlayer.getId().equals(gameManager.getCurrentTurnPlayerId())) {
                 ((Timer) e.getSource()).stop();
                 updateTurnBorders();
                 return;
             }
-    		int r, c;
-            AttackResult res;
+    		
+    		//new
+            AttackResult res = gameManager.performBotAttack();
+            if (res == null || res.getStatus() == AttackStatus.INVALID || res.getCoordinate() == null) {
+            	((Timer) e.getSource()).stop();
+            	updateTurnBorders();
+            	return;
+            }
             
-            do {
-                r = rand.nextInt(10);
-                c = rand.nextInt(10);
-                res = gameManager.attack(opponentPlayer.getId(), new Coordinate(r, c));
-            } while (res.getStatus() == AttackStatus.INVALID);
+            int r = res.getCoordinate().getRow();
+            int c = res.getCoordinate().getCol();
   
             if (res.getStatus() == AttackStatus.HIT || res.getStatus() == AttackStatus.SUNK) {
             	if (res.getStatus() == AttackStatus.SUNK) {
