@@ -253,7 +253,7 @@ public class MainFrame extends JFrame {
         leftHeader.add(myStickerBubble, BorderLayout.EAST);
         leftBoardWrapper.add(leftHeader, BorderLayout.NORTH);
         
-        JPanel leftGrid = new JPanel(new GridLayout(10, 10, 2, 2));
+        JPanel leftGrid = new JPanel(new GridLayout(10, 10, 0, 0));
         leftGrid.setOpaque(false);
         createPlayerGrid(leftGrid);
         //Enable green/red highlighting when hovering over an object
@@ -287,7 +287,7 @@ public class MainFrame extends JFrame {
         rightHeader.add(enemyStickerBubble, BorderLayout.EAST);
         rightBoardWrapper.add(rightHeader, BorderLayout.NORTH);
         
-        JPanel rightGrid = new JPanel(new GridLayout(10, 10, 2, 2));
+        JPanel rightGrid = new JPanel(new GridLayout(10, 10, 0, 0));
         rightGrid.setOpaque(false);
         createEnemyGrid(rightGrid);
         JPanel rightCoordWrap = BoardThemeHelper.wrapWithCoordinates(rightGrid);
@@ -317,30 +317,33 @@ public class MainFrame extends JFrame {
                         gameManager.setPlayerReady(opponentPlayer.getId());
                         gameManager.startGame();
                         
-                        battleStartTimeMs = System.currentTimeMillis();
-                        updateBattleHud();
-                        updateTurnBorders();
-                        switchSouthPanel("BATTLE");
-                        openStickerBtn.setVisible(true);
                         
-                        //check who won the dice roll
+                        //dice roll
                         DiceResult dice = gameManager.getDiceResult();
                         boolean isMyTurn = localPlayer.getId().equals(gameManager.getCurrentTurnPlayerId());
+                        String enemyName = isBotMode ? "Computer AI" : "LAN Opponent";
                         
-                        String diceInfo = (dice != null)
-                        		? String.format("[Dice: You %d vs Enemy %d] ", dice.getPlayer1Roll(), dice.getPlayer2Roll())
-                        		: "";
+                        topStatusLabel.setText("Rolling dice for first turn...");
+                        topStatusLabel.setForeground(BoardThemeHelper.TEXT_NAVY);
                         
-                        if (isMyTurn) {
-                        	topStatusLabel.setText("BATTLE STARTED! You won the dice roll - Attack ENEMY OCEAN!");
-                        	topStatusLabel.setForeground(new Color(39, 174, 96));
-                        } else {
-                        	topStatusLabel.setText("BATTLE STARTED! Opponent won the dice roll - Enemy's turn...");
-                        	topStatusLabel.setForeground(new Color(211, 84, 0));
-                        	if (isBotMode) {
-                        		startBotTurnWithTimer();
+                        DiceRollOverlay.show(this, playerNickname, enemyName, localPlayer.getId(), dice, () -> {
+                        	battleStartTimeMs = System.currentTimeMillis();
+                        	updateBattleHud();
+                        	updateTurnBorders();
+                        	switchSouthPanel("BATTLE");
+                        	openStickerBtn.setVisible(true);
+                        	
+                        	if (isMyTurn) {
+                        		topStatusLabel.setText("BATTLE STARTED! You won the dice roll - Attack ENEMY OCEAN!");
+                        		topStatusLabel.setForeground(new Color(39, 174, 96));
+                        	} else {
+                        		topStatusLabel.setText("BATTLE STARTED! Opponent won the dice roll - Enemy's turn...");
+                        		topStatusLabel.setForeground(new Color(211, 84, 0));
+                        		if (isBotMode) {
+                        			startBotTurnWithTimer();
+                        		}
                         	}
-                        }
+                        });
                     } else {
                         palettePanel.setStatus("Error: Not all ships are placed!", Color.RED);
                     }
@@ -496,10 +499,13 @@ public class MainFrame extends JFrame {
             for (int c = 0; c < 10; c++) {
                 cellShipId[r][c] = null;
                 if (playerBoard[r][c] != null) {
+                	playerBoard[r][c].setIcon(null);
                 	playerBoard[r][c].setBackground(COLOR_SEA);
                     playerBoard[r][c].setText("");
                 }
                 if (enemyBoard[r][c] != null) {
+                	enemyBoard[r][c].setIcon(null);
+                	enemyBoard[r][c].setDisabledIcon(null);
                     enemyBoard[r][c].setBackground(COLOR_SEA);
                     enemyBoard[r][c].setText("");
                     enemyBoard[r][c].setEnabled(true);
@@ -687,19 +693,21 @@ public class MainFrame extends JFrame {
         
         //Synchronizing the my fleet (left field) during the game
         battleShip_DTOs.BoardView ownView = gameManager.getOwnBoardView(localPlayer.getId());
-        if (ownView != null) {
-        	for (int r = 0; r < 10; r++) {
-                for (int c = 0; c < 10; c++) {
-                    int state = ownView.getCellState(r, c);
-                    if (state == BoardView.MISS
-                            || state == BoardView.HIT
-                            || state == BoardView.SUNK
-                            || state == BoardView.REVEALED_WATER) {
-                        BoardThemeHelper.applyBoardCellState(playerBoard[r][c], state, true);
-                    }
-                }
-        	}
+        syncBoardFromView(playerBoard, ownView, true);
+    }
+    
+    private void syncBoardFromView(JButton[][] board, BoardView view, boolean isPlayerBoard) {
+    	if (view == null) return;
+
+        int[][] states = new int[10][10];
+        for (int r = 0; r < 10; r++) {
+            for (int c = 0; c < 10; c++) {
+                states[r][c] = view.getCellState(r, c);
+            }
         }
+        
+        String[][] shipIds = isPlayerBoard ? cellShipId : null;
+        BoardThemeHelper.renderBoardStates(board, states, shipIds, isPlayerBoard);
     }
     
     
@@ -747,18 +755,8 @@ public class MainFrame extends JFrame {
             startBotTurnWithTimer();
         }
     }
-    
-    //Synchronizes a GUI board with the authoritative BoardView from main logic
-    private void syncBoardFromView(JButton[][] board, BoardView view, boolean isPlayerBoard) {
-    	if (view == null) return;
-    	for (int r = 0; r < 10; r++) {
-    		for (int c = 0; c < 10; c++) {
-    			int state = view.getCellState(r, c);
-    			BoardThemeHelper.applyBoardCellState(board[r][c], state, isPlayerBoard);
-    		}
-    	}
-    }
-    
+
+
     private void updateBattleHud() {
         double accuracy = (totalShots == 0) ? 0.0 : (hitShots * 100.0 / totalShots);
         hudShipsLabel.setText(String.format("My Ships: %d  |  Enemy Ships: %d", myRemainingShips, enemyRemainingShips));
