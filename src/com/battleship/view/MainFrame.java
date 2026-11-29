@@ -39,8 +39,7 @@ public class MainFrame extends JFrame {
     private String accountId;
     private final UserDao users = new UserDao();
     private final GameResultDao results = new GameResultDao();
-    private JRadioButton pvpModeRadio;
-    private JRadioButton pveModeRadio;
+    private HomePanel homePanel; //change
     private boolean isBotMode = true;
 	
     //boards
@@ -139,107 +138,45 @@ public class MainFrame extends JFrame {
     }
     
     private JPanel createHomeScreenPanel() {
-    	JPanel home = new JPanel(new GridBagLayout());
-    	home.setBackground(BoardThemeHelper.BG_OCEAN_LIGHT); //update the bg
-        
-        JPanel card = new JPanel();
-        card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
-        // calls designing BoardThemeHelper to style the cards
-        BoardThemeHelper.styleHomeCard(card);
-        
-        JLabel titleLabel = new JLabel("해적왕 - BATTLESHIP");
-        titleLabel.setFont(new Font("SansSerif", Font.BOLD, 28));
-        titleLabel.setForeground(new Color(44, 62, 80));
-        titleLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
-        
-        JLabel subtitleLabel = new JLabel("10×10 Strategy Game");
-        subtitleLabel.setFont(new Font("SansSerif", Font.PLAIN, 14));
-        subtitleLabel.setForeground(Color.GRAY);
-        subtitleLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
-        
-        JPanel nickPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 5));
-        nickPanel.setBackground(Color.WHITE);
-        JTextField idField = new JTextField(12);
-        JPasswordField passwordField = new JPasswordField(12);
-        JButton signup = new JButton("회원가입");
-        JButton login = new JButton("로그인");
-        JLabel signedIn = new JLabel("로그인 필요");
-        nickPanel.add(new JLabel("ID"));
-        nickPanel.add(idField);
-        nickPanel.add(new JLabel("Password"));
-        nickPanel.add(passwordField);
-        nickPanel.add(signup);
-        nickPanel.add(login);
-        nickPanel.add(signedIn);
-        signup.addActionListener(e -> {
-            String id = idField.getText();
-            char[] password = passwordField.getPassword();
-            passwordField.setText("");
-            if (databaseTask(() -> {
-                try { users.register(id, password); return Boolean.TRUE; }
-                finally { Arrays.fill(password, (char) 0); }
-            }) != null) JOptionPane.showMessageDialog(this, "가입되었습니다. 로그인해 주세요.");
-        });
-        login.addActionListener(e -> {
-            String id = idField.getText();
-            char[] password = passwordField.getPassword();
-            passwordField.setText("");
-            accountId = databaseTask(() -> {
-                try { return users.login(id, password); }
-                finally { Arrays.fill(password, (char) 0); }
-            });
-            signedIn.setText(accountId == null ? "로그인 필요" : accountId + " 로그인 중");
-        });
-
-        JPanel modePanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 15, 5));
-        modePanel.setBackground(Color.WHITE);
-        modePanel.setBorder(BorderFactory.createTitledBorder("Select Game Mode"));
-        pveModeRadio = new JRadioButton("Human vs. Computer", true);
-        pvpModeRadio = new JRadioButton("Human vs. Human", false);
-        pveModeRadio.setBackground(Color.WHITE);
-        pvpModeRadio.setBackground(Color.WHITE);
-        
-        ButtonGroup modeGroup = new ButtonGroup();
-        modeGroup.add(pveModeRadio);
-        modeGroup.add(pvpModeRadio);
-        modePanel.add(pveModeRadio);
-        modePanel.add(pvpModeRadio);
-        
-        JPanel btnPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 15, 10));
-        btnPanel.setBackground(Color.WHITE);
-        
-        StyleButton startBtn = StyleButton.success("Start Game");
-        //btn styling
-        BoardThemeHelper.styleActionButton(startBtn, BoardThemeHelper.ACCENT_GREEN, Color.WHITE); 
-        startBtn.setPreferredSize(new Dimension(210, 44));
-        startBtn.addActionListener(e -> startNewSessionFromHome());
-        
-        StyleButton historyBtn = StyleButton.primary("Match History");
-        BoardThemeHelper.styleActionButton(historyBtn, BoardThemeHelper.ACCENT_BLUE, Color.WHITE);
-        historyBtn.setPreferredSize(new Dimension(200, 44));
-        historyBtn.addActionListener(e -> showMatchHistoryDialog());
-        
-        btnPanel.add(startBtn);
-        btnPanel.add(historyBtn);
-        
-        card.add(titleLabel);
-        card.add(Box.createVerticalStrut(6));
-        card.add(subtitleLabel);
-        card.add(Box.createVerticalStrut(22));
-        card.add(nickPanel);
-        card.add(Box.createVerticalStrut(12));
-        card.add(modePanel);
-        card.add(Box.createVerticalStrut(20));
-        card.add(btnPanel);
-        
-        home.add(card);
-        return home;
+    	homePanel = new HomePanel(
+    			(id, password, statusLabel)-> {
+    				if (databaseTask(() -> {
+    					try {
+    						users.register(id,  password);
+    						return Boolean.TRUE;
+    					} finally {
+    						Arrays.fill(password, (char) 0);
+    					}
+    				}) != null ) {
+    					JOptionPane.showMessageDialog(this, "가입되었습니다. 로그인해 주세요.");
+    				}
+    			},
+    			(id, password, statusLabel) -> {
+    				accountId = databaseTask(() -> {
+    					try {
+                            return users.login(id, password);
+                        } finally {
+                            Arrays.fill(password, (char) 0);
+                        }
+    				});
+    				if (accountId != null) {
+    					statusLabel.setText("⚓ " + accountId + " 로그인 중");
+                        statusLabel.setForeground(new Color(39, 174, 96));
+    				} else {
+    					statusLabel.setText("로그인 필요");
+                        statusLabel.setForeground(new Color(100, 116, 139));
+    				}
+    			},
+    			this::startNewSessionFromHome,
+    			this::showMatchHistoryDialog
+    	);
+        return homePanel;
     }
     
     private void startNewSessionFromHome() {
         if (!requireLogin()) return;
         playerNickname = accountId;
-        isBotMode = pveModeRadio.isSelected();
+        isBotMode = homePanel.isBotModeSelected();
         
         setTitle("해적왕 - Battleship (" + playerNickname + ")");
         myFleetTitleLabel.setText("MY FLEET (" + playerNickname + ")");
