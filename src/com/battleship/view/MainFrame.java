@@ -197,16 +197,24 @@ public class MainFrame extends JFrame {
     
     
     private JPanel createGameScreenPanel() {    
-    	JPanel gamePanel = new JPanel(new BorderLayout(12, 12));
+    	JPanel gamePanel = new OceanBackgroundPanel(new BorderLayout(12, 12), 0);
     	gamePanel.setBackground(BoardThemeHelper.BG_OCEAN_LIGHT); //add: light blue background color
         
-        topStatusLabel = new JLabel("Phase: Ship Placement - Arrange your 10 ships!", SwingConstants.CENTER);
+        topStatusLabel = new JLabel("Phase: Ship Placement - Arrange your 10 ships!", SwingConstants.CENTER) {
+        	@Override
+        	protected void paintComponent(Graphics g) {
+        		Graphics2D g2 = (Graphics2D) g.create();
+        		g2.setColor(new Color(255, 255, 255, 255));
+        		g2.fillRect(0, 0, getWidth(), getHeight());
+        		g2.dispose();
+        		super.paintComponent(g);
+        	}
+        };
         topStatusLabel.setFont(new Font("SansSerif", Font.BOLD, 16));
-        topStatusLabel.setOpaque(true);
-        topStatusLabel.setBackground(BoardThemeHelper.BG_CARD_WHITE);
+        topStatusLabel.setOpaque(false);
         topStatusLabel.setForeground(BoardThemeHelper.TEXT_NAVY);
         topStatusLabel.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 0, 2, 0, new Color(203, 213, 225)),
+                BorderFactory.createMatteBorder(0, 0, 2, 0, new Color(186, 218, 240)),
                 BorderFactory.createEmptyBorder(10, 15, 10, 15)
         ));
         gamePanel.add(topStatusLabel, BorderLayout.NORTH);
@@ -218,8 +226,7 @@ public class MainFrame extends JFrame {
 
         
         // Player grid with sticker button and speech bubble
-        leftBoardWrapper = new JPanel(new BorderLayout(0, 6));
-        leftBoardWrapper.setBackground(BoardThemeHelper.BG_CARD_WHITE);
+        leftBoardWrapper = createTranslucentCard();
         leftBoardWrapper.setBorder(INACTIVE_TURN_BORDER);
         
         JPanel leftHeader = new JPanel(new BorderLayout(8, 0));
@@ -247,7 +254,7 @@ public class MainFrame extends JFrame {
         leftBoardWrapper.add(leftHeader, BorderLayout.NORTH);
         
         JPanel leftGrid = new JPanel(new GridLayout(10, 10, 2, 2));
-        leftGrid.setBackground(BoardThemeHelper.BG_CARD_WHITE);
+        leftGrid.setOpaque(false);
         createPlayerGrid(leftGrid);
         //Enable green/red highlighting when hovering over an object
         BoardThemeHelper.attachPlacementHover(
@@ -258,13 +265,12 @@ public class MainFrame extends JFrame {
                 () -> palettePanel.getCurrentDirection()
         );
         JPanel leftCoordWrap = BoardThemeHelper.wrapWithCoordinates(leftGrid);
-        leftCoordWrap.setBackground(BoardThemeHelper.BG_CARD_WHITE);
-        leftBoardWrapper.add(BoardThemeHelper.wrapWithCoordinates(leftGrid), BorderLayout.CENTER);
+        leftCoordWrap.setOpaque(false);
+        leftBoardWrapper.add(leftCoordWrap, BorderLayout.CENTER);
         
 
         // Opponent grid
-        rightBoardWrapper = new JPanel(new BorderLayout(0, 6));
-        rightBoardWrapper.setBackground(BoardThemeHelper.BG_CARD_WHITE);
+        rightBoardWrapper = createTranslucentCard();
         rightBoardWrapper.setBorder(INACTIVE_TURN_BORDER);
         
         JPanel rightHeader = new JPanel(new BorderLayout(8, 0));
@@ -282,11 +288,11 @@ public class MainFrame extends JFrame {
         rightBoardWrapper.add(rightHeader, BorderLayout.NORTH);
         
         JPanel rightGrid = new JPanel(new GridLayout(10, 10, 2, 2));
-        rightGrid.setBackground(BoardThemeHelper.BG_CARD_WHITE);
+        rightGrid.setOpaque(false);
         createEnemyGrid(rightGrid);
         JPanel rightCoordWrap = BoardThemeHelper.wrapWithCoordinates(rightGrid);
-        rightCoordWrap.setBackground(BoardThemeHelper.BG_CARD_WHITE);
-        rightBoardWrapper.add(BoardThemeHelper.wrapWithCoordinates(rightGrid), BorderLayout.CENTER);
+        rightCoordWrap.setOpaque(false);
+        rightBoardWrapper.add(rightCoordWrap, BorderLayout.CENTER);
 
         boardsPanel.add(leftBoardWrapper);
         boardsPanel.add(rightBoardWrapper);
@@ -413,19 +419,25 @@ public class MainFrame extends JFrame {
     
     private JPanel createBattleHudPanel() {
     	JPanel hud = new JPanel(new BorderLayout(8, 8));
-    	hud.setBorder(BorderFactory.createTitledBorder("Battle Status & Controls"));
+    	hud.setOpaque(false);
+    	hud.setBorder(BorderFactory.createEmptyBorder(6, 16, 8, 16));
     	
     	JPanel statsPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 30, 6));
+    	statsPanel.setOpaque(false);
+    	
         hudShipsLabel = new JLabel("My Ships: 10  |  Enemy Ships: 10");
-        hudShipsLabel.setFont(new Font("SansSerif", Font.BOLD, 14));
+        hudShipsLabel.setFont(new Font("SansSerif", Font.BOLD, 15));
+        hudShipsLabel.setForeground(BoardThemeHelper.TEXT_NAVY);
         
         hudAccuracyLabel = new JLabel("Hit Accuracy: 0.0% (0/0)");
-        hudAccuracyLabel.setFont(new Font("SansSerif", Font.PLAIN, 14));
+        hudAccuracyLabel.setFont(new Font("SansSerif", Font.PLAIN, 15));
+        hudAccuracyLabel.setForeground(BoardThemeHelper.TEXT_NAVY);
         
         statsPanel.add(hudShipsLabel);
         statsPanel.add(hudAccuracyLabel);
         
         JPanel actionsPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 15, 4));
+        actionsPanel.setOpaque(false);
         
         JButton historyBtn = new JButton("Match History");
         BoardThemeHelper.styleActionButton(historyBtn, BoardThemeHelper.ACCENT_BLUE, Color.WHITE); //apply btn decorator
@@ -987,5 +999,21 @@ public class MainFrame extends JFrame {
 	public static void main(String[] args) {
 		// TODO Auto-generated method stub
 		SwingUtilities.invokeLater(MainFrame::new);
+	}
+	
+	private JPanel createTranslucentCard() {
+		JPanel panel = new JPanel(new BorderLayout(0, 6)) {
+			@Override
+			protected void paintComponent(Graphics g) {
+				Graphics2D g2 = (Graphics2D) g.create();
+				g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+				g2.setColor(new Color(255, 255, 255, 135));
+				g2.fillRoundRect(0, 0, getWidth(), getHeight(), 22, 22);
+				g2.dispose();
+				super.paintComponent(g);
+			}
+		};
+		panel.setOpaque(false);
+		return panel;
 	}
 }
