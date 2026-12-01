@@ -175,6 +175,12 @@ public class ClientHandler implements Runnable {
 
                 break;
                 
+            case SURRENDER:
+
+                server.surrender(this);
+
+                break;
+                
 
             default:
 

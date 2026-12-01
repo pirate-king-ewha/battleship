@@ -338,4 +338,17 @@ public class GameClient {
 
         sendMessage(message);
     }
+    
+    /**
+     * 서버에 현재 경기의 항복을 요청한다.
+     *
+     * @throws IOException 항복 요청 전송 중 오류 발생 시
+     */
+    public void surrender() throws IOException {
+
+        Message message =
+                new Message(MessageType.SURRENDER);
+
+        sendMessage(message);
+    }
 }

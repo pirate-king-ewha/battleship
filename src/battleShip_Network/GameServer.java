@@ -323,8 +323,7 @@ public class GameServer {
         }
 
         broadcastGameState();
-        
-        
+               
     }
     
        
@@ -776,5 +775,79 @@ public class GameServer {
                 result.getFirstPlayerId());
 
         broadcast(message);
+    }
+    
+    
+    /**
+     * 클라이언트의 항복 요청을 처리한다.
+     *
+     * 기존 GameManager의 항복 처리 기능을 활용하여
+     * 승자와 패자를 결정하고 경기 종료 결과를 동기화한다.
+     *
+     * @param client 항복을 요청한 클라이언트
+     * @throws IOException 결과 전송 중 오류 발생 시
+     */
+    public synchronized void surrender(
+            ClientHandler client) throws IOException {
+
+        Player player = players.get(client);
+
+        Message response =
+                new Message(MessageType.SURRENDER_RESULT);
+
+        // 플레이어 등록 및 게임 진행 상태 확인
+        if (player == null || resetPending
+                || gameManager.getGameState()
+                        != GameState.PLAYING) {
+
+            response.put("success", "false");
+            response.put("message",
+                    "현재 항복할 수 없는 상태입니다.");
+
+            client.sendMessage(response);
+            return;
+        }
+
+        // 기존 Main Logic을 이용하여 항복 처리
+        GameResult result =
+                gameManager.surrender(player.getId());
+
+        if (result == null) {
+
+            response.put("success", "false");
+            response.put("message", "항복 처리 실패");
+
+            client.sendMessage(response);
+            return;
+        }
+
+        // 항복 요청 처리 결과 전송
+        response.put("success", "true");
+        response.put("gameId", result.getGameId());
+        response.put("playerId", player.getId());
+        response.put("winnerId", result.getWinnerId());
+        response.put("loserId", result.getLoserId());
+        response.put("message", "항복 처리 완료");
+
+        try {
+            client.sendMessage(response);
+        } catch (IOException e) {
+            client.close();
+        }
+
+        // 경기 종료 후 양쪽 보드 상태 갱신
+        sendBoardUpdates();
+
+        // 양쪽 플레이어에게 경기 종료 결과 전달
+        broadcastGameOver(result.getWinnerId());
+
+        // 최종 게임 상태 동기화
+        broadcastGameState();
+
+        System.out.println("플레이어 항복: "
+                + player.getId());
+
+        System.out.println("승리 플레이어: "
+                + result.getWinnerId());
     }
 }

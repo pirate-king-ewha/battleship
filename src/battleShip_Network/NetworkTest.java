@@ -150,6 +150,7 @@ public class NetworkTest {
                 System.out.println("7. 테스트용 함선 일괄 배치");
                 System.out.println("8. 공격");
                 System.out.println("9. 테스트용 연속 공격");
+                System.out.println("10. 항복");
                 
 
                 String command = scanner.nextLine();
@@ -277,6 +278,12 @@ public class NetworkTest {
                     case "9":
 
                         attackAllShips(client);
+
+                        break;
+                        
+                    case "10":
+
+                        client.surrender();
 
                         break;
 
