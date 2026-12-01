@@ -26,6 +26,8 @@ import battleShip_DTOs.GameResult;
 import battleShip_DTOs.BoardView;
 import battleShip_Enums.AttackStatus;
 
+import battleShip_DTOs.DiceResult;
+
 /**
  * 배틀쉽 게임의 서버를 관리하는 클래스이다.
  *
@@ -307,16 +309,15 @@ public class GameServer {
 
         client.sendMessage(response);
 
-        if (gameManager.getGameState()
-                == GameState.PLAYING) {
+        if (gameManager.getGameState() == GameState.PLAYING) {
 
-            Message start =
-                    new Message(MessageType.GAME_START);
+            broadcastDiceResult();
+
+            Message start = new Message(MessageType.GAME_START);
 
             start.put("gameId", gameManager.getGameId());
 
-            start.put("currentTurnPlayerId",
-                    gameManager.getCurrentTurnPlayerId());
+            start.put("currentTurnPlayerId", gameManager.getCurrentTurnPlayerId());
 
             broadcast(start);
         }
@@ -736,5 +737,44 @@ public class GameServer {
         }
 
         return builder.toString();
+    }
+    
+    
+    /**
+     * 서버에서 결정된 주사위 결과와 선공 플레이어 정보를
+     * 등록된 모든 플레이어에게 전달한다.
+     *
+     * 기존 Main Logic의 DiceResult를 활용하며,
+     * 서버에서 별도로 주사위를 굴리지 않는다.
+     */
+    private void broadcastDiceResult() {
+
+        DiceResult result = gameManager.getDiceResult();
+
+        if (result == null) {
+            return;
+        }
+
+        Message message =
+                new Message(MessageType.DICE_RESULT);
+
+        message.put("gameId", gameManager.getGameId());
+
+        message.put("player1Id",
+                result.getPlayer1Id());
+
+        message.put("player2Id",
+                result.getPlayer2Id());
+
+        message.put("player1Roll",
+                String.valueOf(result.getPlayer1Roll()));
+
+        message.put("player2Roll",
+                String.valueOf(result.getPlayer2Roll()));
+
+        message.put("firstPlayerId",
+                result.getFirstPlayerId());
+
+        broadcast(message);
     }
 }
