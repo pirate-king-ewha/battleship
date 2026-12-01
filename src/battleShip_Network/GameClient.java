@@ -367,4 +367,25 @@ public class GameClient {
 
         sendMessage(message);
     }
+    
+    
+    /**
+     * 서버에 이모지 전송을 요청한다.
+     *
+     * 이미지 파일이 아닌 스티커 유형을 전송하며,
+     * 서버는 해당 이모지를 상대 플레이어에게 전달한다.
+     *
+     * @param emoji 전송할 스티커 유형
+     * @throws IOException 메시지 전송 중 오류 발생 시
+     */
+    public void sendEmoji(String emoji)
+            throws IOException {
+
+        Message message =
+                new Message(MessageType.EMOJI);
+
+        message.put("emoji", emoji);
+
+        sendMessage(message);
+    }
 }

@@ -984,4 +984,72 @@ public class GameServer {
         System.out.println("새로운 경기 ID: "
                 + gameManager.getGameId());
     }
+    
+    /**
+     * 클라이언트의 이모지 전송 요청을 처리한다.
+     *
+     * 게임이 진행 중인 경우에만 이모지를 전송할 수 있으며,
+     * 허용된 스티커 유형을 확인한 후 상대방에게 전달한다.
+     *
+     * @param client 이모지를 전송한 클라이언트
+     * @param message 이모지 정보가 포함된 메시지
+     * @throws IOException 메시지 전송 중 오류 발생 시
+     */
+    public synchronized void sendEmoji(
+            ClientHandler client, Message message)
+            throws IOException {
+
+        Player player = players.get(client);
+
+        // 플레이어 등록 및 게임 상태 확인
+        if (player == null || resetPending
+                || players.size() != 2
+                || gameManager.getGameState()
+                        != GameState.PLAYING) {
+
+            Message error =
+                    new Message(MessageType.ERROR);
+
+            error.put("message",
+                    "현재 이모지를 전송할 수 없는 상태입니다.");
+
+            client.sendMessage(error);
+            return;
+        }
+
+        String emoji = message.get("emoji");
+
+        // 기존 GUI에서 사용하는 스티커 유형 검증
+        if (emoji == null
+                || !(emoji.equals("LOSER")
+                || emoji.equals("COOL")
+                || emoji.equals("SHOCK")
+                || emoji.equals("ANGRY")
+                || emoji.equals("CRY")
+                || emoji.equals("GG"))) {
+
+            Message error =
+                    new Message(MessageType.ERROR);
+
+            error.put("message",
+                    "지원하지 않는 이모지입니다.");
+
+            client.sendMessage(error);
+            return;
+        }
+
+        // 상대방에게 전달할 메시지 생성
+        Message response =
+                new Message(MessageType.EMOJI);
+
+        response.put("gameId", gameManager.getGameId());
+        response.put("playerId", player.getId());
+        response.put("emoji", emoji);
+
+        // 송신자를 포함한 양쪽 플레이어에게 이모지 전달
+        broadcast(response);
+
+        System.out.println("이모지 전송: "
+                + player.getId() + " / " + emoji);
+    }
 }

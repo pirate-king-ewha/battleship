@@ -152,6 +152,7 @@ public class NetworkTest {
                 System.out.println("9. 테스트용 연속 공격");
                 System.out.println("10. 항복");
                 System.out.println("11. 재도전");
+                System.out.println("12. 이모지 전송");
                 
 
                 String command = scanner.nextLine();
@@ -293,6 +294,20 @@ public class NetworkTest {
                         client.requestRematch();
 
                         break;
+                    
+                    case "12": {
+
+                        System.out.print(
+                                "이모지 종류(LOSER/COOL/SHOCK/"
+                                + "ANGRY/CRY/GG): ");
+
+                        String emoji =
+                                scanner.nextLine().trim().toUpperCase();
+
+                        client.sendEmoji(emoji);
+
+                        break;
+                    }
                     
                     
 

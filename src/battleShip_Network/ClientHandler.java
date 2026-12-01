@@ -188,6 +188,12 @@ public class ClientHandler implements Runnable {
 
                 break;
                 
+            case EMOJI:
+
+                server.sendEmoji(this, message);
+
+                break;
+                
 
             default:
 
