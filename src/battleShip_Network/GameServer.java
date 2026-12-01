@@ -313,8 +313,7 @@ public class GameServer {
     public synchronized void setPlayerReady(
             ClientHandler client) throws IOException {
 
-        Message response =
-                new Message(MessageType.READY_RESULT);
+        Message response = new Message(MessageType.READY_RESULT);
 
         Player player = players.get(client);
 
@@ -329,8 +328,7 @@ public class GameServer {
 
         String playerId = player.getId();
 
-        boolean success =
-                gameManager.setPlayerReady(playerId);
+        boolean success = gameManager.setPlayerReady(playerId);
 
         response.put("playerId", playerId);
         response.put("success", String.valueOf(success));
@@ -362,6 +360,9 @@ public class GameServer {
             start.put("currentTurnPlayerId", gameManager.getCurrentTurnPlayerId());
 
             broadcast(start);
+
+            // 전투 시작 시 초기 보드 상태 동기화
+            sendBoardUpdates();
         }
 
         broadcastGameState();
@@ -1072,7 +1073,7 @@ public class GameServer {
             return;
         }
 
-        // 상대방에게 전달할 메시지 생성
+        // 송신자를 포함한 모든 플레이어에게 전달할 메시지 생성
         Message response =
                 new Message(MessageType.EMOJI);
 

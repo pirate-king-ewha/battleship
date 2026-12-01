@@ -13,231 +13,208 @@ import battleShip_Enums.MessageType;
 /**
  * 서버에 접속한 개별 클라이언트의 통신을 처리하는 클래스이다.
  *
- * Runnable 인터페이스를 구현하여 각 클라이언트의
- * 메시지 송수신을 독립적인 스레드에서 수행한다.
+ * Runnable 인터페이스를 구현하여 각 클라이언트의 메시지 송수신을 독립적인 스레드에서 수행한다.
  */
 public class ClientHandler implements Runnable {
 
-    /** 클라이언트와 연결된 소켓 */
-    private final Socket socket;
+	/** 클라이언트와 연결된 소켓 */
+	private final Socket socket;
 
-    /** 현재 클라이언트를 관리하는 서버 */
-    private final GameServer server;
+	/** 현재 클라이언트를 관리하는 서버 */
+	private final GameServer server;
 
-    /** 메시지 수신 스트림 */
-    private ObjectInputStream input;
+	/** 메시지 수신 스트림 */
+	private ObjectInputStream input;
 
-    /** 메시지 송신 스트림 */
-    private ObjectOutputStream output;
+	/** 메시지 송신 스트림 */
+	private ObjectOutputStream output;
 
-    /**
-     * 클라이언트 통신 처리 객체를 생성한다.
-     *
-     * @param socket 클라이언트와 연결된 소켓
-     * @param server 클라이언트를 관리하는 서버
-     */
-    public ClientHandler(Socket socket, GameServer server) {
-        this.socket = socket;
-        this.server = server;
-    }
+	/**
+	 * 클라이언트 통신 처리 객체를 생성한다.
+	 *
+	 * @param socket 클라이언트와 연결된 소켓
+	 * @param server 클라이언트를 관리하는 서버
+	 */
+	public ClientHandler(Socket socket, GameServer server) {
+		this.socket = socket;
+		this.server = server;
+	}
 
-    /**
-     * 클라이언트와의 통신을 시작하고
-     * 수신된 메시지를 지속적으로 처리한다.
-     */
-    @Override
-    public void run() {
+	/**
+	 * 클라이언트와의 통신을 시작하고 수신된 메시지를 지속적으로 처리한다.
+	 */
+	@Override
+	public void run() {
 
-        try {
+		try {
 
-            output = new ObjectOutputStream(
-                    socket.getOutputStream());
+			// 스트림 초기화 제한 시간: 5초
+			socket.setSoTimeout(5000);
 
-            output.flush();
+			output = new ObjectOutputStream(socket.getOutputStream());
 
-            input = new ObjectInputStream(
-                    socket.getInputStream());
+			output.flush();
 
-            // 허용된 클래스만 역직렬화하도록 제한
-            input.setObjectInputFilter(
-                    ObjectInputFilter.Config.createFilter(
-                            "maxdepth=10;maxarray=256;"
-                            + "battleShip_DTOs.Message;"
-                            + "battleShip_Enums.MessageType;"
-                            + "java.lang.Enum;"
-                            + "java.lang.String;"
-                            + "java.util.HashMap;"
-                            + "java.util.Map$Entry;!*"
-                    )
-            );
+			input = new ObjectInputStream(socket.getInputStream());
 
-            while (!socket.isClosed()) {
+			// 정상적인 게임 진행 중에는 수신 시간 제한 해제
+			socket.setSoTimeout(0);
 
-                Object received = input.readObject();
+			while (!socket.isClosed()) {
 
-                if (received instanceof Message) {
+				Object received = input.readObject();
 
-                    Message message = (Message) received;
-                    handleMessage(message);
+				if (received instanceof Message) {
 
-                } else {
-                    break;
-                }
-            }
+					Message message = (Message) received;
+					handleMessage(message);
 
-        } catch (EOFException e) {
+				} else {
+					break;
+				}
+			}
 
-            System.out.println("클라이언트 접속 종료");
+		} catch (EOFException e) {
 
-        } catch (IOException | ClassNotFoundException e) {
+			System.out.println("클라이언트 접속 종료");
 
-            System.out.println("통신 오류: " + e.getMessage());
+		} catch (IOException | ClassNotFoundException e) {
 
-        } finally {
+			System.out.println("통신 오류: " + e.getMessage());
 
-            close();
-            server.removeClient(this);
-        }
-    }
+		} finally {
 
-    /**
-     * 클라이언트로부터 수신한 메시지를 처리한다.
-     * 메시지 유형에 따라 서버의 해당 기능을 호출한다.
-     *
-     * @param message 클라이언트가 전송한 메시지
-     * @throws IOException 메시지 송신 중 오류 발생 시
-     */
-    private void handleMessage(Message message)
-            throws IOException {
+			close();
+			server.removeClient(this);
+		}
+	}
 
-        System.out.println("수신 메시지: "
-                + message.getType());
+	/**
+	 * 클라이언트로부터 수신한 메시지를 처리한다. 메시지 유형에 따라 서버의 해당 기능을 호출한다.
+	 *
+	 * @param message 클라이언트가 전송한 메시지
+	 * @throws IOException 메시지 송신 중 오류 발생 시
+	 */
+	private void handleMessage(Message message) throws IOException {
 
-        if (message.getType() == null) {
+		System.out.println("수신 메시지: " + message.getType());
 
-            Message response =
-                    new Message(MessageType.ERROR);
+		if (message.getType() == null) {
 
-            response.put("message", "메시지 유형이 없습니다.");
+			Message response = new Message(MessageType.ERROR);
 
-            sendMessage(response);
-            return;
-        }
+			response.put("message", "메시지 유형이 없습니다.");
 
-        switch (message.getType()) {
+			sendMessage(response);
+			return;
+		}
 
-            case CONNECT:
+		switch (message.getType()) {
 
-                Message response =
-                        new Message(MessageType.CONNECT_RESULT);
+		case CONNECT:
 
-                response.put("success", "true");
-                response.put("message", "서버 연결 성공");
+			Message response = new Message(MessageType.CONNECT_RESULT);
 
-                sendMessage(response);
+			response.put("success", "true");
+			response.put("message", "서버 연결 성공");
 
-                break;
+			sendMessage(response);
 
-            case REGISTER_PLAYER:
+			break;
 
-                server.registerPlayer(this);
+		case REGISTER_PLAYER:
 
-                break;
+			server.registerPlayer(this);
 
-            case READY:
+			break;
 
-                server.setPlayerReady(this);
+		case READY:
 
-                break;
+			server.setPlayerReady(this);
 
-            case DISCONNECT:
+			break;
 
-                close();
+		case DISCONNECT:
 
-                break;
-                
-                
-            case PLACE_SHIP:
+			close();
 
-                server.placeShip(this, message);
+			break;
 
-                break;
+		case PLACE_SHIP:
 
-            case MOVE_SHIP:
+			server.placeShip(this, message);
 
-                server.moveShip(this, message);
+			break;
 
-                break;
-                
-            case ATTACK:
+		case MOVE_SHIP:
 
-                server.attack(this, message);
+			server.moveShip(this, message);
 
-                break;
-                
-            case SURRENDER:
+			break;
 
-                server.surrender(this);
+		case ATTACK:
 
-                break;
-                
-           
-            case REMATCH_REQUEST:
+			server.attack(this, message);
 
-                server.requestRematch(this);
+			break;
 
-                break;
-                
-            case EMOJI:
+		case SURRENDER:
 
-                server.sendEmoji(this, message);
+			server.surrender(this);
 
-                break;
-                
+			break;
 
-            default:
+		case REMATCH_REQUEST:
 
-                Message error =
-                        new Message(MessageType.ERROR);
+			server.requestRematch(this);
 
-                error.put("message",
-                        "아직 지원하지 않는 요청");
+			break;
 
-                sendMessage(error);
+		case EMOJI:
 
-                break;
-        }
-    }
+			server.sendEmoji(this, message);
 
-    /**
-     * 지정된 메시지를 클라이언트에게 전송한다.
-     *
-     * @param message 전송할 메시지
-     * @throws IOException 메시지 전송 중 오류 발생 시
-     */
-    public synchronized void sendMessage(Message message)
-            throws IOException {
+			break;
 
-        output.writeObject(message);
-        output.reset();
-        output.flush();
-    }
+		default:
 
-    /**
-     * 클라이언트와의 소켓 연결을 종료한다.
-     */
-    public void close() {
+			Message error = new Message(MessageType.ERROR);
 
-        try {
+			error.put("message", "아직 지원하지 않는 요청");
 
-            if (!socket.isClosed()) {
-                socket.close();
-            }
+			sendMessage(error);
 
-        } catch (IOException e) {
+			break;
+		}
+	}
 
-            System.out.println("연결 종료 오류: "
-                    + e.getMessage());
-        }
-    }
+	/**
+	 * 지정된 메시지를 클라이언트에게 전송한다.
+	 *
+	 * @param message 전송할 메시지
+	 * @throws IOException 메시지 전송 중 오류 발생 시
+	 */
+	public synchronized void sendMessage(Message message) throws IOException {
+
+		output.writeObject(message);
+		output.reset();
+		output.flush();
+	}
+
+	/**
+	 * 클라이언트와의 소켓 연결을 종료한다.
+	 */
+	public void close() {
+
+		try {
+
+			if (!socket.isClosed()) {
+				socket.close();
+			}
+
+		} catch (IOException e) {
+
+			System.out.println("연결 종료 오류: " + e.getMessage());
+		}
+	}
 }
