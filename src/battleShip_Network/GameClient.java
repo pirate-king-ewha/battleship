@@ -351,4 +351,20 @@ public class GameClient {
 
         sendMessage(message);
     }
+    
+    /**
+     * 서버에 현재 경기의 재도전을 요청한다.
+     *
+     * 두 플레이어가 모두 재도전에 동의하면
+     * 기존 연결을 유지하면서 새로운 경기가 생성된다.
+     *
+     * @throws IOException 재도전 요청 전송 중 오류 발생 시
+     */
+    public void requestRematch() throws IOException {
+
+        Message message =
+                new Message(MessageType.REMATCH_REQUEST);
+
+        sendMessage(message);
+    }
 }

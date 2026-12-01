@@ -8,6 +8,8 @@ import java.util.List;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.HashSet;
+import java.util.Set;
 
 import battleShip.GameManager;
 import battleShip.Player;
@@ -53,6 +55,9 @@ public class GameServer {
 
     /** 기존 경기의 연결 종료 처리 여부 */
     private boolean resetPending = false;
+    
+    /** 재도전에 동의한 클라이언트 목록 */
+    private final Set<ClientHandler> rematchRequests = new HashSet<>();
     
 
     /**
@@ -102,12 +107,13 @@ public class GameServer {
      *
      * @param client 연결이 종료된 클라이언트
      */
-    public synchronized void removeClient(
-            ClientHandler client) {
+    public synchronized void removeClient(ClientHandler client) {
 
-        clients.remove(client);
+    		clients.remove(client);
 
-        Player removed = players.remove(client);
+    		rematchRequests.remove(client);
+
+    		Player removed = players.remove(client);
 
         if (removed != null) {
 
@@ -122,10 +128,12 @@ public class GameServer {
         // 모든 연결 종료 후 새로운 경기 준비
         if (clients.isEmpty() && resetPending) {
 
-            gameManager.initializeGame();
+        		gameManager.initializeGame();
 
-            players.clear();
-            resetPending = false;
+        		players.clear();
+        		rematchRequests.clear();
+
+        		resetPending = false;
 
             System.out.println("게임 상태 초기화 완료");
         }
@@ -849,5 +857,131 @@ public class GameServer {
 
         System.out.println("승리 플레이어: "
                 + result.getWinnerId());
+    }
+    
+    /**
+     * 클라이언트의 재도전 요청을 처리한다.
+     *
+     * 경기가 종료된 상태에서만 재도전을 요청할 수 있으며,
+     * 두 플레이어가 모두 동의한 경우 새로운 경기를 시작한다.
+     *
+     * @param client 재도전을 요청한 클라이언트
+     * @throws IOException 결과 전송 중 오류 발생 시
+     */
+    public synchronized void requestRematch(
+            ClientHandler client) throws IOException {
+
+        Player player = players.get(client);
+
+        Message response =
+                new Message(MessageType.REMATCH_RESULT);
+
+        // 재도전 요청 가능 여부 확인
+        if (player == null || resetPending
+                || players.size() != 2
+                || gameManager.getGameState()
+                        != GameState.FINISHED) {
+
+            response.put("success", "false");
+            response.put("message",
+                    "현재 재도전할 수 없는 상태입니다.");
+
+            client.sendMessage(response);
+            return;
+        }
+
+        // 재도전 동의 등록
+        rematchRequests.add(client);
+
+        System.out.println("재도전 요청: "
+                + player.getId());
+
+        // 두 플레이어가 모두 동의했는지 확인
+        if (rematchRequests.size() == 2) {
+
+            resetForRematch();
+
+        } else {
+
+            response.put("success", "true");
+            response.put("gameId", gameManager.getGameId());
+            response.put("playerId", player.getId());
+
+            response.put("requestCount",
+                    String.valueOf(rematchRequests.size()));
+
+            response.put("started", "false");
+
+            response.put("message",
+                    "상대방의 재도전 동의를 기다리고 있습니다.");
+
+            broadcast(response);
+        }
+    }
+    
+    /**
+     * 기존 클라이언트 연결을 유지하면서
+     * 새로운 경기를 생성한다.
+     *
+     * 기존 플레이어 ID를 유지하고,
+     * 새로운 Player 객체와 보드를 생성한다.
+     */
+    private void resetForRematch() {
+
+        String previousGameId = gameManager.getGameId();
+
+        // 기존 플레이어 등록 순서 유지
+        List<ClientHandler> orderedClients =
+                new ArrayList<>(players.keySet());
+
+        orderedClients.sort((a, b) ->
+                players.get(a).getId().compareTo(
+                        players.get(b).getId()));
+
+        // 기존 경기 데이터 초기화
+        gameManager.initializeGame();
+
+        players.clear();
+        rematchRequests.clear();
+
+        // 기존 연결을 유지한 채 플레이어 재등록
+        for (ClientHandler client : orderedClients) {
+
+            Player player = gameManager.registerPlayer();
+
+            // 정상적인 초기화에서는 발생하지 않아야 함
+            if (player == null) {
+
+                resetPending = true;
+
+                for (ClientHandler connected : clients) {
+                    connected.close();
+                }
+
+                return;
+            }
+
+            players.put(client, player);
+        }
+
+        Message response =
+                new Message(MessageType.REMATCH_RESULT);
+
+        response.put("success", "true");
+        response.put("started", "true");
+        response.put("previousGameId", previousGameId);
+        response.put("gameId", gameManager.getGameId());
+        response.put("message", "새로운 경기가 생성되었습니다.");
+
+        broadcast(response);
+
+        // 초기화된 게임 상태 및 보드 전달
+        broadcastGameState();
+        sendBoardUpdates();
+
+        System.out.println("재도전 경기 생성 완료");
+
+        System.out.println("새로운 경기 ID: "
+                + gameManager.getGameId());
     }
 }

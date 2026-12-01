@@ -151,6 +151,7 @@ public class NetworkTest {
                 System.out.println("8. 공격");
                 System.out.println("9. 테스트용 연속 공격");
                 System.out.println("10. 항복");
+                System.out.println("11. 재도전");
                 
 
                 String command = scanner.nextLine();
@@ -286,6 +287,14 @@ public class NetworkTest {
                         client.surrender();
 
                         break;
+                    
+                    case "11":
+
+                        client.requestRematch();
+
+                        break;
+                    
+                    
 
                     default:
 

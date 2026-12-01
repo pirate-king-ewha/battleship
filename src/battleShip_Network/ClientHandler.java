@@ -181,6 +181,13 @@ public class ClientHandler implements Runnable {
 
                 break;
                 
+           
+            case REMATCH_REQUEST:
+
+                server.requestRematch(this);
+
+                break;
+                
 
             default:
 
