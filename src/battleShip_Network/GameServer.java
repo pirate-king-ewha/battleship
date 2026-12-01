@@ -103,37 +103,72 @@ public class GameServer {
 
     /**
      * 연결이 종료된 클라이언트를 목록에서 제거한다.
-     * 등록된 플레이어의 연결이 종료되면 현재 세션을 정리한다.
+     *
+     * 등록된 플레이어의 연결이 종료되면 상대방에게
+     * 연결 종료 정보를 전달하고 현재 세션을 정리한다.
+     *
+     * 모든 연결이 종료되면 새로운 경기를 준비한다.
      *
      * @param client 연결이 종료된 클라이언트
      */
-    public synchronized void removeClient(ClientHandler client) {
+    public synchronized void removeClient(
+            ClientHandler client) {
 
-    		clients.remove(client);
+        clients.remove(client);
 
-    		rematchRequests.remove(client);
+        // 기존 재도전 요청 제거
+        rematchRequests.remove(client);
 
-    		Player removed = players.remove(client);
+        Player removed = players.remove(client);
 
-        if (removed != null) {
+        // 등록된 플레이어가 연결을 종료한 경우
+        if (removed != null && !resetPending) {
 
             resetPending = true;
 
-            // 남아 있는 클라이언트의 연결도 종료
+            // 기존 경기의 상태 확인
+            GameState previousState =
+                    gameManager.getGameState();
+
+            Message message =
+                    new Message(MessageType.DISCONNECT);
+
+            message.put("gameId",
+                    gameManager.getGameId());
+
+            message.put("playerId",
+                    removed.getId());
+
+            message.put("reason",
+                    "OPPONENT_DISCONNECTED");
+
+            message.put("gameState",
+                    previousState.name());
+
+            message.put("message",
+                    "상대 플레이어의 연결이 종료되었습니다.");
+
+            // 상대방에게 연결 종료 사실 전달
+            broadcast(message);
+
+            // 기존 경기의 연결 정리
             for (ClientHandler other : clients) {
                 other.close();
             }
+
+            System.out.println("플레이어 연결 종료: "
+                    + removed.getId());
         }
 
-        // 모든 연결 종료 후 새로운 경기 준비
+        // 모든 연결이 종료되면 게임 초기화
         if (clients.isEmpty() && resetPending) {
 
-        		gameManager.initializeGame();
+            gameManager.initializeGame();
 
-        		players.clear();
-        		rematchRequests.clear();
+            players.clear();
+            rematchRequests.clear();
 
-        		resetPending = false;
+            resetPending = false;
 
             System.out.println("게임 상태 초기화 완료");
         }
@@ -143,7 +178,6 @@ public class GameServer {
         System.out.println("현재 접속 인원: "
                 + clients.size());
     }
-    
 
     /**
      * 현재 서버에 연결된 클라이언트 수를 반환한다.
