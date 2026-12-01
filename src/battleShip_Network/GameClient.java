@@ -37,6 +37,9 @@ public class GameClient {
     /** 서버 연결 상태 */
     private volatile boolean connected = false;
     
+    /** 서버 메시지를 수신하는 전용 스레드 */
+    private Thread receiverThread;
+    
     
     
     /**
@@ -80,6 +83,9 @@ public class GameClient {
     /**
      * 지정된 IP 주소와 포트를 사용하여 서버에 연결한다.
      *
+     * 기존 연결 및 수신 스레드의 종료 여부를 확인하여
+     * 재접속 과정에서 발생할 수 있는 충돌을 방지한다.
+     *
      * @param host 서버의 IP 주소
      * @param port 서버의 포트 번호
      * @throws IOException 서버 연결 중 오류 발생 시
@@ -89,6 +95,14 @@ public class GameClient {
 
         if (connected) {
             throw new IOException("이미 연결되어 있습니다.");
+        }
+
+        // 기존 수신 스레드가 종료되었는지 확인
+        if (receiverThread != null
+                && receiverThread.isAlive()) {
+
+            throw new IOException(
+                    "이전 연결을 정리 중입니다. 다시 시도해주세요.");
         }
 
         socket = new Socket();
@@ -126,17 +140,17 @@ public class GameClient {
 
             connected = true;
 
-            // 메시지 수신 전용 스레드 실행
-            Thread receiver = new Thread(
-                    this::receiveMessages);
-
-            receiver.start();
-
             // 서버에 연결 요청 메시지 전송
             Message message =
                     new Message(MessageType.CONNECT);
 
             sendMessage(message);
+
+            // 메시지 수신 전용 스레드 실행
+            receiverThread = new Thread(
+                    this::receiveMessages);
+
+            receiverThread.start();
 
         } catch (IOException e) {
 
