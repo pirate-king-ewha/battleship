@@ -24,11 +24,8 @@ public class ShipPalettePanel extends JPanel {
 
     public ShipPalettePanel(Runnable onAutoPlace, Runnable onReset, Runnable onReady) {
         setLayout(new BorderLayout(8, 4));
-        setBackground(BoardThemeHelper.BG_CARD_WHITE);
-        setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(new Color(203, 213, 225), 1, true),
-                BorderFactory.createEmptyBorder(10, 16, 10, 16)
-        ));
+        setOpaque(false);
+        setBorder(BorderFactory.createEmptyBorder(6, 16, 8, 16));
         initCounts();
 
         // Top: Ship selection buttons
@@ -78,7 +75,7 @@ public class ShipPalettePanel extends JPanel {
         controlsPanel.add(readyButton);
 
         statusLabel = new JLabel("Select a ship and click on 'MY FLEET' grid to place it.", SwingConstants.CENTER);
-        statusLabel.setFont(new Font("SansSerif", Font.BOLD, 12));
+        statusLabel.setFont(new Font("SansSerif", Font.BOLD, 13));
         statusLabel.setForeground(BoardThemeHelper.TEXT_NAVY);
 
         add(shipsPanel, BorderLayout.NORTH);

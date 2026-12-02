@@ -39,8 +39,7 @@ public class MainFrame extends JFrame {
     private String accountId;
     private final UserDao users = new UserDao();
     private final GameResultDao results = new GameResultDao();
-    private JRadioButton pvpModeRadio;
-    private JRadioButton pveModeRadio;
+    private HomePanel homePanel; //change
     private boolean isBotMode = true;
 	
     //boards
@@ -139,107 +138,45 @@ public class MainFrame extends JFrame {
     }
     
     private JPanel createHomeScreenPanel() {
-    	JPanel home = new JPanel(new GridBagLayout());
-    	home.setBackground(BoardThemeHelper.BG_OCEAN_LIGHT); //update the bg
-        
-        JPanel card = new JPanel();
-        card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
-        // calls designing BoardThemeHelper to style the cards
-        BoardThemeHelper.styleHomeCard(card);
-        
-        JLabel titleLabel = new JLabel("해적왕 - BATTLESHIP");
-        titleLabel.setFont(new Font("SansSerif", Font.BOLD, 28));
-        titleLabel.setForeground(new Color(44, 62, 80));
-        titleLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
-        
-        JLabel subtitleLabel = new JLabel("10×10 Strategy Game");
-        subtitleLabel.setFont(new Font("SansSerif", Font.PLAIN, 14));
-        subtitleLabel.setForeground(Color.GRAY);
-        subtitleLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
-        
-        JPanel nickPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 5));
-        nickPanel.setBackground(Color.WHITE);
-        JTextField idField = new JTextField(12);
-        JPasswordField passwordField = new JPasswordField(12);
-        JButton signup = new JButton("회원가입");
-        JButton login = new JButton("로그인");
-        JLabel signedIn = new JLabel("로그인 필요");
-        nickPanel.add(new JLabel("ID"));
-        nickPanel.add(idField);
-        nickPanel.add(new JLabel("Password"));
-        nickPanel.add(passwordField);
-        nickPanel.add(signup);
-        nickPanel.add(login);
-        nickPanel.add(signedIn);
-        signup.addActionListener(e -> {
-            String id = idField.getText();
-            char[] password = passwordField.getPassword();
-            passwordField.setText("");
-            if (databaseTask(() -> {
-                try { users.register(id, password); return Boolean.TRUE; }
-                finally { Arrays.fill(password, (char) 0); }
-            }) != null) JOptionPane.showMessageDialog(this, "가입되었습니다. 로그인해 주세요.");
-        });
-        login.addActionListener(e -> {
-            String id = idField.getText();
-            char[] password = passwordField.getPassword();
-            passwordField.setText("");
-            accountId = databaseTask(() -> {
-                try { return users.login(id, password); }
-                finally { Arrays.fill(password, (char) 0); }
-            });
-            signedIn.setText(accountId == null ? "로그인 필요" : accountId + " 로그인 중");
-        });
-
-        JPanel modePanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 15, 5));
-        modePanel.setBackground(Color.WHITE);
-        modePanel.setBorder(BorderFactory.createTitledBorder("Select Game Mode"));
-        pveModeRadio = new JRadioButton("Human vs. Computer", true);
-        pvpModeRadio = new JRadioButton("Human vs. Human", false);
-        pveModeRadio.setBackground(Color.WHITE);
-        pvpModeRadio.setBackground(Color.WHITE);
-        
-        ButtonGroup modeGroup = new ButtonGroup();
-        modeGroup.add(pveModeRadio);
-        modeGroup.add(pvpModeRadio);
-        modePanel.add(pveModeRadio);
-        modePanel.add(pvpModeRadio);
-        
-        JPanel btnPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 15, 10));
-        btnPanel.setBackground(Color.WHITE);
-        
-        StyleButton startBtn = StyleButton.success("Start Game");
-        //btn styling
-        BoardThemeHelper.styleActionButton(startBtn, BoardThemeHelper.ACCENT_GREEN, Color.WHITE); 
-        startBtn.setPreferredSize(new Dimension(210, 44));
-        startBtn.addActionListener(e -> startNewSessionFromHome());
-        
-        StyleButton historyBtn = StyleButton.primary("Match History");
-        BoardThemeHelper.styleActionButton(historyBtn, BoardThemeHelper.ACCENT_BLUE, Color.WHITE);
-        historyBtn.setPreferredSize(new Dimension(200, 44));
-        historyBtn.addActionListener(e -> showMatchHistoryDialog());
-        
-        btnPanel.add(startBtn);
-        btnPanel.add(historyBtn);
-        
-        card.add(titleLabel);
-        card.add(Box.createVerticalStrut(6));
-        card.add(subtitleLabel);
-        card.add(Box.createVerticalStrut(22));
-        card.add(nickPanel);
-        card.add(Box.createVerticalStrut(12));
-        card.add(modePanel);
-        card.add(Box.createVerticalStrut(20));
-        card.add(btnPanel);
-        
-        home.add(card);
-        return home;
+    	homePanel = new HomePanel(
+    			(id, password, statusLabel)-> {
+    				if (databaseTask(() -> {
+    					try {
+    						users.register(id,  password);
+    						return Boolean.TRUE;
+    					} finally {
+    						Arrays.fill(password, (char) 0);
+    					}
+    				}) != null ) {
+    					JOptionPane.showMessageDialog(this, "가입되었습니다. 로그인해 주세요.");
+    				}
+    			},
+    			(id, password, statusLabel) -> {
+    				accountId = databaseTask(() -> {
+    					try {
+                            return users.login(id, password);
+                        } finally {
+                            Arrays.fill(password, (char) 0);
+                        }
+    				});
+    				if (accountId != null) {
+    					statusLabel.setText("⚓ " + accountId + " 로그인 중");
+                        statusLabel.setForeground(new Color(39, 174, 96));
+    				} else {
+    					statusLabel.setText("로그인 필요");
+                        statusLabel.setForeground(new Color(100, 116, 139));
+    				}
+    			},
+    			this::startNewSessionFromHome,
+    			this::showMatchHistoryDialog
+    	);
+        return homePanel;
     }
     
     private void startNewSessionFromHome() {
         if (!requireLogin()) return;
         playerNickname = accountId;
-        isBotMode = pveModeRadio.isSelected();
+        isBotMode = homePanel.isBotModeSelected();
         
         setTitle("해적왕 - Battleship (" + playerNickname + ")");
         myFleetTitleLabel.setText("MY FLEET (" + playerNickname + ")");
@@ -260,16 +197,24 @@ public class MainFrame extends JFrame {
     
     
     private JPanel createGameScreenPanel() {    
-    	JPanel gamePanel = new JPanel(new BorderLayout(12, 12));
+    	JPanel gamePanel = new OceanBackgroundPanel(new BorderLayout(12, 12), 0);
     	gamePanel.setBackground(BoardThemeHelper.BG_OCEAN_LIGHT); //add: light blue background color
         
-        topStatusLabel = new JLabel("Phase: Ship Placement - Arrange your 10 ships!", SwingConstants.CENTER);
+        topStatusLabel = new JLabel("Phase: Ship Placement - Arrange your 10 ships!", SwingConstants.CENTER) {
+        	@Override
+        	protected void paintComponent(Graphics g) {
+        		Graphics2D g2 = (Graphics2D) g.create();
+        		g2.setColor(new Color(255, 255, 255, 255));
+        		g2.fillRect(0, 0, getWidth(), getHeight());
+        		g2.dispose();
+        		super.paintComponent(g);
+        	}
+        };
         topStatusLabel.setFont(new Font("SansSerif", Font.BOLD, 16));
-        topStatusLabel.setOpaque(true);
-        topStatusLabel.setBackground(BoardThemeHelper.BG_CARD_WHITE);
+        topStatusLabel.setOpaque(false);
         topStatusLabel.setForeground(BoardThemeHelper.TEXT_NAVY);
         topStatusLabel.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 0, 2, 0, new Color(203, 213, 225)),
+                BorderFactory.createMatteBorder(0, 0, 2, 0, new Color(186, 218, 240)),
                 BorderFactory.createEmptyBorder(10, 15, 10, 15)
         ));
         gamePanel.add(topStatusLabel, BorderLayout.NORTH);
@@ -281,8 +226,7 @@ public class MainFrame extends JFrame {
 
         
         // Player grid with sticker button and speech bubble
-        leftBoardWrapper = new JPanel(new BorderLayout(0, 6));
-        leftBoardWrapper.setBackground(BoardThemeHelper.BG_CARD_WHITE);
+        leftBoardWrapper = createTranslucentCard();
         leftBoardWrapper.setBorder(INACTIVE_TURN_BORDER);
         
         JPanel leftHeader = new JPanel(new BorderLayout(8, 0));
@@ -309,8 +253,8 @@ public class MainFrame extends JFrame {
         leftHeader.add(myStickerBubble, BorderLayout.EAST);
         leftBoardWrapper.add(leftHeader, BorderLayout.NORTH);
         
-        JPanel leftGrid = new JPanel(new GridLayout(10, 10, 2, 2));
-        leftGrid.setBackground(BoardThemeHelper.BG_CARD_WHITE);
+        JPanel leftGrid = new JPanel(new GridLayout(10, 10, 0, 0));
+        leftGrid.setOpaque(false);
         createPlayerGrid(leftGrid);
         //Enable green/red highlighting when hovering over an object
         BoardThemeHelper.attachPlacementHover(
@@ -321,13 +265,12 @@ public class MainFrame extends JFrame {
                 () -> palettePanel.getCurrentDirection()
         );
         JPanel leftCoordWrap = BoardThemeHelper.wrapWithCoordinates(leftGrid);
-        leftCoordWrap.setBackground(BoardThemeHelper.BG_CARD_WHITE);
-        leftBoardWrapper.add(BoardThemeHelper.wrapWithCoordinates(leftGrid), BorderLayout.CENTER);
+        leftCoordWrap.setOpaque(false);
+        leftBoardWrapper.add(leftCoordWrap, BorderLayout.CENTER);
         
 
         // Opponent grid
-        rightBoardWrapper = new JPanel(new BorderLayout(0, 6));
-        rightBoardWrapper.setBackground(BoardThemeHelper.BG_CARD_WHITE);
+        rightBoardWrapper = createTranslucentCard();
         rightBoardWrapper.setBorder(INACTIVE_TURN_BORDER);
         
         JPanel rightHeader = new JPanel(new BorderLayout(8, 0));
@@ -344,12 +287,12 @@ public class MainFrame extends JFrame {
         rightHeader.add(enemyStickerBubble, BorderLayout.EAST);
         rightBoardWrapper.add(rightHeader, BorderLayout.NORTH);
         
-        JPanel rightGrid = new JPanel(new GridLayout(10, 10, 2, 2));
-        rightGrid.setBackground(BoardThemeHelper.BG_CARD_WHITE);
+        JPanel rightGrid = new JPanel(new GridLayout(10, 10, 0, 0));
+        rightGrid.setOpaque(false);
         createEnemyGrid(rightGrid);
         JPanel rightCoordWrap = BoardThemeHelper.wrapWithCoordinates(rightGrid);
-        rightCoordWrap.setBackground(BoardThemeHelper.BG_CARD_WHITE);
-        rightBoardWrapper.add(BoardThemeHelper.wrapWithCoordinates(rightGrid), BorderLayout.CENTER);
+        rightCoordWrap.setOpaque(false);
+        rightBoardWrapper.add(rightCoordWrap, BorderLayout.CENTER);
 
         boardsPanel.add(leftBoardWrapper);
         boardsPanel.add(rightBoardWrapper);
@@ -374,30 +317,33 @@ public class MainFrame extends JFrame {
                         gameManager.setPlayerReady(opponentPlayer.getId());
                         gameManager.startGame();
                         
-                        battleStartTimeMs = System.currentTimeMillis();
-                        updateBattleHud();
-                        updateTurnBorders();
-                        switchSouthPanel("BATTLE");
-                        openStickerBtn.setVisible(true);
                         
-                        //check who won the dice roll
+                        //dice roll
                         DiceResult dice = gameManager.getDiceResult();
                         boolean isMyTurn = localPlayer.getId().equals(gameManager.getCurrentTurnPlayerId());
+                        String enemyName = isBotMode ? "Computer AI" : "LAN Opponent";
                         
-                        String diceInfo = (dice != null)
-                        		? String.format("[Dice: You %d vs Enemy %d] ", dice.getPlayer1Roll(), dice.getPlayer2Roll())
-                        		: "";
+                        topStatusLabel.setText("Rolling dice for first turn...");
+                        topStatusLabel.setForeground(BoardThemeHelper.TEXT_NAVY);
                         
-                        if (isMyTurn) {
-                        	topStatusLabel.setText("BATTLE STARTED! You won the dice roll - Attack ENEMY OCEAN!");
-                        	topStatusLabel.setForeground(new Color(39, 174, 96));
-                        } else {
-                        	topStatusLabel.setText("BATTLE STARTED! Opponent won the dice roll - Enemy's turn...");
-                        	topStatusLabel.setForeground(new Color(211, 84, 0));
-                        	if (isBotMode) {
-                        		startBotTurnWithTimer();
+                        DiceRollOverlay.show(this, playerNickname, enemyName, localPlayer.getId(), dice, () -> {
+                        	battleStartTimeMs = System.currentTimeMillis();
+                        	updateBattleHud();
+                        	updateTurnBorders();
+                        	switchSouthPanel("BATTLE");
+                        	openStickerBtn.setVisible(true);
+                        	
+                        	if (isMyTurn) {
+                        		topStatusLabel.setText("BATTLE STARTED! You won the dice roll - Attack ENEMY OCEAN!");
+                        		topStatusLabel.setForeground(new Color(39, 174, 96));
+                        	} else {
+                        		topStatusLabel.setText("BATTLE STARTED! Opponent won the dice roll - Enemy's turn...");
+                        		topStatusLabel.setForeground(new Color(211, 84, 0));
+                        		if (isBotMode) {
+                        			startBotTurnWithTimer();
+                        		}
                         	}
-                        }
+                        });
                     } else {
                         palettePanel.setStatus("Error: Not all ships are placed!", Color.RED);
                     }
@@ -476,19 +422,25 @@ public class MainFrame extends JFrame {
     
     private JPanel createBattleHudPanel() {
     	JPanel hud = new JPanel(new BorderLayout(8, 8));
-    	hud.setBorder(BorderFactory.createTitledBorder("Battle Status & Controls"));
+    	hud.setOpaque(false);
+    	hud.setBorder(BorderFactory.createEmptyBorder(6, 16, 8, 16));
     	
     	JPanel statsPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 30, 6));
+    	statsPanel.setOpaque(false);
+    	
         hudShipsLabel = new JLabel("My Ships: 10  |  Enemy Ships: 10");
-        hudShipsLabel.setFont(new Font("SansSerif", Font.BOLD, 14));
+        hudShipsLabel.setFont(new Font("SansSerif", Font.BOLD, 15));
+        hudShipsLabel.setForeground(BoardThemeHelper.TEXT_NAVY);
         
         hudAccuracyLabel = new JLabel("Hit Accuracy: 0.0% (0/0)");
-        hudAccuracyLabel.setFont(new Font("SansSerif", Font.PLAIN, 14));
+        hudAccuracyLabel.setFont(new Font("SansSerif", Font.PLAIN, 15));
+        hudAccuracyLabel.setForeground(BoardThemeHelper.TEXT_NAVY);
         
         statsPanel.add(hudShipsLabel);
         statsPanel.add(hudAccuracyLabel);
         
         JPanel actionsPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 15, 4));
+        actionsPanel.setOpaque(false);
         
         JButton historyBtn = new JButton("Match History");
         BoardThemeHelper.styleActionButton(historyBtn, BoardThemeHelper.ACCENT_BLUE, Color.WHITE); //apply btn decorator
@@ -547,10 +499,13 @@ public class MainFrame extends JFrame {
             for (int c = 0; c < 10; c++) {
                 cellShipId[r][c] = null;
                 if (playerBoard[r][c] != null) {
+                	playerBoard[r][c].setIcon(null);
                 	playerBoard[r][c].setBackground(COLOR_SEA);
                     playerBoard[r][c].setText("");
                 }
                 if (enemyBoard[r][c] != null) {
+                	enemyBoard[r][c].setIcon(null);
+                	enemyBoard[r][c].setDisabledIcon(null);
                     enemyBoard[r][c].setBackground(COLOR_SEA);
                     enemyBoard[r][c].setText("");
                     enemyBoard[r][c].setEnabled(true);
@@ -738,19 +693,21 @@ public class MainFrame extends JFrame {
         
         //Synchronizing the my fleet (left field) during the game
         battleShip_DTOs.BoardView ownView = gameManager.getOwnBoardView(localPlayer.getId());
-        if (ownView != null) {
-        	for (int r = 0; r < 10; r++) {
-                for (int c = 0; c < 10; c++) {
-                    int state = ownView.getCellState(r, c);
-                    if (state == BoardView.MISS
-                            || state == BoardView.HIT
-                            || state == BoardView.SUNK
-                            || state == BoardView.REVEALED_WATER) {
-                        BoardThemeHelper.applyBoardCellState(playerBoard[r][c], state, true);
-                    }
-                }
-        	}
+        syncBoardFromView(playerBoard, ownView, true);
+    }
+    
+    private void syncBoardFromView(JButton[][] board, BoardView view, boolean isPlayerBoard) {
+    	if (view == null) return;
+
+        int[][] states = new int[10][10];
+        for (int r = 0; r < 10; r++) {
+            for (int c = 0; c < 10; c++) {
+                states[r][c] = view.getCellState(r, c);
+            }
         }
+        
+        String[][] shipIds = isPlayerBoard ? cellShipId : null;
+        BoardThemeHelper.renderBoardStates(board, states, shipIds, isPlayerBoard);
     }
     
     
@@ -798,18 +755,8 @@ public class MainFrame extends JFrame {
             startBotTurnWithTimer();
         }
     }
-    
-    //Synchronizes a GUI board with the authoritative BoardView from main logic
-    private void syncBoardFromView(JButton[][] board, BoardView view, boolean isPlayerBoard) {
-    	if (view == null) return;
-    	for (int r = 0; r < 10; r++) {
-    		for (int c = 0; c < 10; c++) {
-    			int state = view.getCellState(r, c);
-    			BoardThemeHelper.applyBoardCellState(board[r][c], state, isPlayerBoard);
-    		}
-    	}
-    }
-    
+
+
     private void updateBattleHud() {
         double accuracy = (totalShots == 0) ? 0.0 : (hitShots * 100.0 / totalShots);
         hudShipsLabel.setText(String.format("My Ships: %d  |  Enemy Ships: %d", myRemainingShips, enemyRemainingShips));
@@ -1050,5 +997,21 @@ public class MainFrame extends JFrame {
 	public static void main(String[] args) {
 		// TODO Auto-generated method stub
 		SwingUtilities.invokeLater(MainFrame::new);
+	}
+	
+	private JPanel createTranslucentCard() {
+		JPanel panel = new JPanel(new BorderLayout(0, 6)) {
+			@Override
+			protected void paintComponent(Graphics g) {
+				Graphics2D g2 = (Graphics2D) g.create();
+				g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+				g2.setColor(new Color(255, 255, 255, 135));
+				g2.fillRoundRect(0, 0, getWidth(), getHeight(), 22, 22);
+				g2.dispose();
+				super.paintComponent(g);
+			}
+		};
+		panel.setOpaque(false);
+		return panel;
 	}
 }

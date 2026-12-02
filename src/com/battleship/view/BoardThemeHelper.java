@@ -93,18 +93,60 @@ public class BoardThemeHelper {
     			String id = cellShipId[r][c];
     			
     			if (id==null) {
+    				btn.setIcon(null);
     				btn.setBackground(CELL_SEA);
                     btn.setBorder(BorderFactory.createLineBorder(new Color(186, 218, 240), 1));	
     			} else {
-    				btn.setBackground(CELL_SHIP);
-                    int top    = (r > 0 && id.equals(cellShipId[r - 1][c])) ? 0 : 2;
-                    int bottom = (r < 9 && id.equals(cellShipId[r + 1][c])) ? 0 : 2;
-                    int left   = (c > 0 && id.equals(cellShipId[r][c - 1])) ? 0 : 2;
-                    int right  = (c < 9 && id.equals(cellShipId[r][c + 1])) ? 0 : 2;
+    				//determine the start of the ship, its length and orientation using the cellShipId matrix
+    				boolean vertical = (r > 0 && id.equals(cellShipId[r - 1][c]))
+                            || (r < 9 && id.equals(cellShipId[r + 1][c]));
+    				int startR = r;
+                    int startC = c;
+                    if (vertical) {
+                        while (startR > 0 && id.equals(cellShipId[startR - 1][c])) startR--;
+                    } else {
+                        while (startC > 0 && id.equals(cellShipId[r][startC - 1])) startC--;
+                    }
                     
-                    Border hullOuter = BorderFactory.createMatteBorder(top, left, bottom, right, CELL_SHIP_BORDER);
-                    Border hullInner = BorderFactory.createEmptyBorder(1, 1, 1, 1);
-                    btn.setBorder(BorderFactory.createCompoundBorder(hullOuter, hullInner));
+                    int length = 1;
+                    if (vertical) {
+                        while (startR + length < 10 && id.equals(cellShipId[startR + length][c])) length++;
+                    } else {
+                        while (startC + length < 10 && id.equals(cellShipId[r][startC + length])) length++;
+                    }
+                    
+                    int deckIndex = vertical ? (r - startR) : (c - startC);
+                    int cellW = btn.getWidth() > 0 ? btn.getWidth() : 42;
+                    int cellH = btn.getHeight() > 0 ? btn.getHeight() : 42;
+                    
+                    javax.swing.ImageIcon deckIcon = ShipSpriteManager.getDeckIcon(Math.min(4, length), deckIndex, vertical, cellW, cellH);
+                    
+                    if (deckIcon != null) {
+                        //The cell background remains, a transparent PNG sprite of the ship is placed on top
+                        btn.setBackground(CELL_SEA);
+                        btn.setIcon(deckIcon);
+                        btn.setHorizontalAlignment(SwingConstants.CENTER);
+                        btn.setVerticalAlignment(SwingConstants.CENTER);
+                        
+                        //Removing internal grid lines between decks of a single ship
+                        int top    = (r > 0 && id.equals(cellShipId[r - 1][c])) ? 0 : 1;
+                        int bottom = (r < 9 && id.equals(cellShipId[r + 1][c])) ? 0 : 1;
+                        int left   = (c > 0 && id.equals(cellShipId[r][c - 1])) ? 0 : 1;
+                        int right  = (c < 9 && id.equals(cellShipId[r][c + 1])) ? 0 : 1;
+                        btn.setBorder(BorderFactory.createMatteBorder(top, left, bottom, right, new Color(186, 218, 240)));
+                    } else {
+                    	//if PNG doesn't find
+                    	btn.setIcon(null);
+                    	btn.setBackground(CELL_SHIP);
+                    	int top    = (r > 0 && id.equals(cellShipId[r - 1][c])) ? 0 : 2;
+                    	int bottom = (r < 9 && id.equals(cellShipId[r + 1][c])) ? 0 : 2;
+                    	int left   = (c > 0 && id.equals(cellShipId[r][c - 1])) ? 0 : 2;
+                    	int right  = (c < 9 && id.equals(cellShipId[r][c + 1])) ? 0 : 2;
+                    	
+                    	Border hullOuter = BorderFactory.createMatteBorder(top, left, bottom, right, CELL_SHIP_BORDER);
+                    	Border hullInner = BorderFactory.createEmptyBorder(1, 1, 1, 1);
+                    	btn.setBorder(BorderFactory.createCompoundBorder(hullOuter, hullInner));
+                    }
     			}
     		}
     	}
@@ -127,17 +169,26 @@ public class BoardThemeHelper {
     //so as not to duplicate switch-case and colors in MainFrame.java
 
     public static void applyBoardCellState(JButton btn, int state, boolean isPlayerBoard) {
+    	btn.setHorizontalTextPosition(SwingConstants.CENTER);
+        btn.setVerticalTextPosition(SwingConstants.CENTER);
     	switch (state) {
     	case 0: //unknown state
+    		btn.setIcon(null);
     		btn.setBackground(CELL_SEA);
             btn.setText("");
             if (!isPlayerBoard) btn.setEnabled(true);
             break;
     	case 1:
-            btn.setBackground(isPlayerBoard ? CELL_SHIP : CELL_SEA);
+    		if (!isPlayerBoard) {
+                btn.setIcon(null);
+                btn.setBackground(CELL_SEA);
+            } else if (btn.getIcon() == null) {
+                btn.setBackground(CELL_SHIP);
+            }
             btn.setText("");
             break;
         case 2: 
+        	btn.setIcon(null);
             btn.setBackground(CELL_MISS);
             btn.setText("•");
             btn.setForeground(Color.DARK_GRAY);
@@ -156,6 +207,7 @@ public class BoardThemeHelper {
             if (!isPlayerBoard) btn.setEnabled(false);
             break;
         case 5:
+        	btn.setIcon(null);
             btn.setBackground(CELL_REVEALED);
             btn.setText(".");
             btn.setForeground(TEXT_MUTED);
@@ -233,6 +285,91 @@ public class BoardThemeHelper {
                 BorderFactory.createLineBorder(new Color(147, 197, 253), 2, true),
                 BorderFactory.createEmptyBorder(32, 48, 32, 48)
         ));
+    }
+    
+    
+    //renders the entire board in one pass, so that sunken enemy ships are collected into a single sprite
+    public static void renderBoardStates(JButton[][] board, int[][] boardStates, String[][] cellShipId, boolean isPlayerBoard) {
+    	for (int r = 0; r<10; r++) {
+    		for (int c = 0; c < 10; c++) {
+    			JButton btn = board[r][c];
+                int state = boardStates[r][c];
+                btn.setText("");
+                
+                //Drawing a whole/damaged/sunk ship on the player's field
+                if (isPlayerBoard && cellShipId != null && cellShipId[r][c] != null) {
+                	String id = cellShipId[r][c];
+                    boolean vertical = (r > 0 && id.equals(cellShipId[r - 1][c]))
+                                    || (r < 9 && id.equals(cellShipId[r + 1][c]));
+                    int startR = r, startC = c;
+                    if (vertical) {
+                        while (startR > 0 && id.equals(cellShipId[startR - 1][c])) startR--;
+                    } else {
+                        while (startC > 0 && id.equals(cellShipId[r][startC - 1])) startC--;
+                    }
+                    int length = 1;
+                    if (vertical) {
+                        while (startR + length < 10 && id.equals(cellShipId[startR + length][c])) length++;
+                    } else {
+                        while (startC + length < 10 && id.equals(cellShipId[r][startC + length])) length++;
+                    }
+                    
+                    int deckIndex = vertical ? (r - startR) : (c - startC);
+                    int cellW = btn.getWidth() > 0 ? btn.getWidth() : 42;
+                    int cellH = btn.getHeight() > 0 ? btn.getHeight() : 42;
+                    int spriteState = (state == 3 || state == 4) ? state : 1;
+                    
+                    btn.setBackground(CELL_SEA);
+                    btn.setIcon(ShipSpriteManager.getCombatDeckIcon(Math.min(4, length), deckIndex, vertical, cellW, cellH, spriteState));
+                    
+                    int top    = (r > 0 && id.equals(cellShipId[r - 1][c])) ? 0 : 1;
+                    int bottom = (r < 9 && id.equals(cellShipId[r + 1][c])) ? 0 : 1;
+                    int left   = (c > 0 && id.equals(cellShipId[r][c - 1])) ? 0 : 1;
+                    int right  = (c < 9 && id.equals(cellShipId[r][c + 1])) ? 0 : 1;
+                    btn.setBorder(BorderFactory.createMatteBorder(top, left, bottom, right, new Color(186, 218, 240)));
+                    continue;
+                }
+                
+                
+                //sunk ship of an enemy
+                if (!isPlayerBoard && state == 4) {
+                	boolean vertical = (r > 0 && boardStates[r - 1][c] == 4) || (r < 9 && boardStates[r + 1][c] == 4);
+                	int startR = r, startC = c;
+                    if (vertical) {
+                        while (startR > 0 && boardStates[startR - 1][c] == 4) startR--;
+                    } else {
+                        while (startC > 0 && boardStates[r][startC - 1] == 4) startC--;
+                    }
+                    int length = 1;
+                    if (vertical) {
+                        while (startR + length < 10 && boardStates[startR + length][c] == 4) length++;
+                    } else {
+                        while (startC + length < 10 && boardStates[r][startC + length] == 4) length++;
+                    }
+                    
+                    int deckIndex = vertical ? (r - startR) : (c - startC);
+                    int cellW = btn.getWidth() > 0 ? btn.getWidth() : 42;
+                    int cellH = btn.getHeight() > 0 ? btn.getHeight() : 42;
+
+                    btn.setBackground(CELL_SEA);
+                    btn.setIcon(ShipSpriteManager.getCombatDeckIcon(Math.min(4, length), deckIndex, vertical, cellW, cellH, 4));
+                    btn.setEnabled(false);
+                    
+                    int top    = (r > 0 && boardStates[r - 1][c] == 4) ? 0 : 1;
+                    int bottom = (r < 9 && boardStates[r + 1][c] == 4) ? 0 : 1;
+                    int left   = (c > 0 && boardStates[r][c - 1] == 4) ? 0 : 1;
+                    int right  = (c < 9 && boardStates[r][c + 1] == 4) ? 0 : 1;
+                    btn.setBorder(BorderFactory.createMatteBorder(top, left, bottom, right, new Color(186, 218, 240)));
+                    continue;
+                }
+                
+                
+                //water, miss, hit on an unsunk enemy ship
+                btn.setIcon(null);
+                btn.setBorder(BorderFactory.createLineBorder(new Color(186, 218, 240), 1));
+                applyBoardCellState(btn, state, isPlayerBoard);
+    		}
+    	}
     }
 }
 
