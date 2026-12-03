@@ -6,7 +6,6 @@ import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.net.URL;
-import java.util.function.BiConsumer;
 
 public class HomePanel extends JPanel {
 	private BufferedImage backgroundImage;
@@ -24,18 +23,18 @@ public class HomePanel extends JPanel {
 		setLayout(new GridBagLayout());
 		setBackground(BoardThemeHelper.BG_OCEAN_LIGHT);
 		
-		//menu card over a background
+		// menu card over a background
 		JPanel card = new JPanel() {
 			@Override
 			protected void paintComponent(Graphics g) {
 				Graphics2D g2 = (Graphics2D) g.create();
 				g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 				
-				//soft white background for the card
+				// soft white background for the card
 				g2.setColor(new Color(255, 255, 255, 232));
 				g2.fillRoundRect(0, 0, getWidth(), getHeight(), 26, 26);
 				
-				//frame
+				// frame
 				g2.setColor(new Color(147, 197, 253));
 				g2.setStroke(new BasicStroke(2f));
 				g2.drawRoundRect(1, 1, getWidth() - 3, getHeight() - 3, 26, 26);
@@ -46,8 +45,7 @@ public class HomePanel extends JPanel {
 		card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
 		card.setBorder(BorderFactory.createEmptyBorder(28, 42, 32, 42));
 		
-		
-		//title
+		// title
 		JLabel titleLabel = new JLabel("해적왕 - BATTLESHIP");
 		titleLabel.setFont(new Font("SansSerif", Font.BOLD, 30));
 		titleLabel.setForeground(BoardThemeHelper.TEXT_NAVY);
@@ -58,8 +56,7 @@ public class HomePanel extends JPanel {
 		subtitleLabel.setForeground(new Color(71, 118, 168));
 		subtitleLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
 		
-		
-		//auth part
+		// auth part
 		JPanel authPanel = new JPanel(new GridBagLayout());
 		authPanel.setOpaque(false);
 		GridBagConstraints gbc = new GridBagConstraints();
@@ -80,32 +77,25 @@ public class HomePanel extends JPanel {
 		signedInLabel.setFont(new Font("SansSerif", Font.BOLD, 12));
 		signedInLabel.setForeground(new Color(100, 116, 139));
 		
-		gbc.gridx = 0;
-		gbc.gridy = 0;
+		gbc.gridx = 0; gbc.gridy = 0;
 		authPanel.add(createFieldLabel("ID"), gbc);
 		
-		gbc.gridx = 1;
-		gbc.gridy = 0;
+		gbc.gridx = 1; gbc.gridy = 0;
 		authPanel.add(idField, gbc);
 		
-		gbc.gridx = 2;
-		gbc.gridy = 0;
+		gbc.gridx = 2; gbc.gridy = 0;
 		authPanel.add(signupBtn, gbc);
 		
-		gbc.gridx = 0;
-		gbc.gridy = 1;
+		gbc.gridx = 0; gbc.gridy = 1;
 		authPanel.add(createFieldLabel("Password"), gbc);
 		
-		gbc.gridx = 1;
-		gbc.gridy = 1;
+		gbc.gridx = 1; gbc.gridy = 1;
 		authPanel.add(passwordField, gbc);
 		
-		gbc.gridx = 2;
-		gbc.gridy = 1;
+		gbc.gridx = 2; gbc.gridy = 1;
 		authPanel.add(loginBtn, gbc);
 		
-		gbc.gridx = 0;
-		gbc.gridy = 2;
+		gbc.gridx = 0; gbc.gridy = 2;
 		gbc.gridwidth = 3;
 		gbc.insets = new Insets(8, 6, 2, 6);
 		authPanel.add(signedInLabel, gbc);
@@ -114,18 +104,17 @@ public class HomePanel extends JPanel {
 			String id = idField.getText();
 			char[] pw = passwordField.getPassword();
 			passwordField.setText("");
-			onSignup.onAuth(id, pw, signedInLabel);
+			if (onSignup != null) onSignup.onAuth(id, pw, signedInLabel);
 		});
 		
 		loginBtn.addActionListener(e -> {
 			String id = idField.getText();
 			char[] pw = passwordField.getPassword();
 			passwordField.setText("");
-			onLogin.onAuth(id, pw, signedInLabel);
+			if (onLogin != null) onLogin.onAuth(id, pw, signedInLabel);
 		});
 		
-		
-		//game mode choose part
+		// game mode choose part
 		JPanel modePanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 22, 8));
 		modePanel.setOpaque(true);
 		modePanel.setBackground(new Color(240, 248, 255, 210));
@@ -150,38 +139,36 @@ public class HomePanel extends JPanel {
 		modePanel.add(pveModeRadio);
 		modePanel.add(pvpModeRadio);
 		
-		
-		//main action buttons
+		// main action buttons
 		JPanel btnPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 16, 4));
 		btnPanel.setOpaque(false);
 		
 		StyleButton startBtn = StyleButton.success("Start Game");
 		BoardThemeHelper.styleActionButton(startBtn, BoardThemeHelper.ACCENT_GREEN, Color.WHITE);
 		startBtn.setPreferredSize(new Dimension(210, 46));
-		startBtn.addActionListener(e -> onStartGame.run());
+		startBtn.addActionListener(e -> {
+			if (onStartGame != null) onStartGame.run();
+		});
 		
 		StyleButton historyBtn = StyleButton.success("Match History");
 		BoardThemeHelper.styleActionButton(historyBtn, BoardThemeHelper.ACCENT_BLUE, Color.WHITE);
 		historyBtn.setPreferredSize(new Dimension(200, 46));
-		historyBtn.addActionListener(e -> onShowHistory.run());
+		historyBtn.addActionListener(e -> {
+			if (onShowHistory != null) onShowHistory.run();
+		});
 		
 		btnPanel.add(startBtn);
 		btnPanel.add(historyBtn);
 		
-		
-		//card construction
+		// card construction
 		card.add(titleLabel);
 		card.add(Box.createVerticalStrut(6));
-		
 		card.add(subtitleLabel);
 		card.add(Box.createVerticalStrut(20));
-		
 		card.add(authPanel);
 		card.add(Box.createVerticalStrut(14));
-		
 		card.add(modePanel);
 		card.add(Box.createVerticalStrut(22));
-		
 		card.add(btnPanel);
 		
 		add(card);
@@ -208,7 +195,6 @@ public class HomePanel extends JPanel {
 		if (backgroundImage != null) {
 			Graphics2D g2 = (Graphics2D) g.create();
 			g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-			
 			g2.drawImage(backgroundImage, 0, 0, getWidth(), getHeight(), this);
 			g2.dispose();
 		}
