@@ -79,6 +79,15 @@ public class GameManager {
     public void initializeGame() {
         setupController.initializeGame();
     }
+    
+    /**
+     * 게임 시작 전 경기 취소 요청을 처리한다.
+     * Handles a request to cancel the game before battle.
+     */
+    public boolean cancelGame() {
+
+        return setupController.cancelGame();
+    }
 
     /**
      * 모든 함선이 배치된 경우에만 준비 완료 처리한다.
