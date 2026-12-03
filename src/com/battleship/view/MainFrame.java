@@ -12,8 +12,7 @@ import battleShip_Enums.GameMode;
 import battleShip.Coordinate;
 import battleShip.GameManager;
 import battleShip.Player;
-import battleShip_DB.UserDao;
-import battleShip_DB.GameResultDao;
+import battleShip_Network.AccountClient;
 import battleShip_DTOs.GameResult;
 import java.util.Arrays;
 import java.util.concurrent.Callable;
@@ -44,8 +43,8 @@ public class MainFrame extends JFrame {
     
     //home screen
     private String accountId;
-    private final UserDao users = new UserDao();
-    private final GameResultDao results = new GameResultDao();
+    private final String serverHost;
+    private AccountClient accountClient;
     private HomePanel homePanel; //change
     private boolean isBotMode = true;
 	
@@ -165,8 +164,18 @@ public class MainFrame extends JFrame {
             BorderFactory.createEmptyBorder(9, 9, 9, 9));
     
     public MainFrame() {
+        this("127.0.0.1");
+    }
+
+    public MainFrame(String serverHost) {
+        this.serverHost = serverHost;
         setTitle("해적왕 - Battleship (" + playerNickname + ")");
-        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
+        addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override public void windowClosing(java.awt.event.WindowEvent e) {
+                shutdownApplication();
+            }
+        });
         setSize(1060, 720);
         
         rootCardLayout = new CardLayout();
@@ -190,7 +199,7 @@ public class MainFrame extends JFrame {
     			(id, password, statusLabel)-> {
     				if (databaseTask(() -> {
     					try {
-    						users.register(id,  password);
+    						accountConnection().register(id, password);
     						return Boolean.TRUE;
     					} finally {
     						Arrays.fill(password, (char) 0);
@@ -202,7 +211,7 @@ public class MainFrame extends JFrame {
     			(id, password, statusLabel) -> {
     				accountId = databaseTask(() -> {
     					try {
-                            return users.login(id, password);
+                            return accountConnection().login(id, password);
                         } finally {
                             Arrays.fill(password, (char) 0);
                         }
@@ -237,37 +246,8 @@ public class MainFrame extends JFrame {
             return;
         }
         
-        //PVP 모드: 서버 IP 및 Port 입력 다이얼로그 표시 | PVP-режим: диалог ввода IP и порта сервера
-        JTextField hostField = new JTextField("127.0.0.1", 15);
-        JTextField portField = new JTextField("5000", 6);
-        JPanel connPanel = new JPanel(new GridLayout(2, 2, 8, 8));
-        connPanel.add(new JLabel("Server IP:"));
-        connPanel.add(hostField);
-        connPanel.add(new JLabel("Server Port:"));
-        connPanel.add(portField);
-        
-        int option = JOptionPane.showConfirmDialog(
-                this,
-                connPanel,
-                "Connect to PVP Server",
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.PLAIN_MESSAGE
-        );
-        if (option != JOptionPane.OK_OPTION) {
-            return;
-        }
-        
-        String host = hostField.getText().trim();
-        int port;
-        try {
-            port = Integer.parseInt(portField.getText().trim());
-            if (host.isEmpty() || port < 1 || port > 65535) throw new NumberFormatException();
-        } catch (NumberFormatException ex) {
-            JOptionPane.showMessageDialog(this, "올바른 IP와 Port 번호(1~65535)를 입력하세요.", "Invalid Address", JOptionPane.ERROR_MESSAGE);
-            return;
-        }
-        
-        connectToPvpServer(host, port);
+        // Reuse the account server host for PVP; GameServer uses port 5000.
+        connectToPvpServer(serverHost, 5000);
     }
     
     private void connectToPvpServer(String host, int port) {
@@ -316,6 +296,35 @@ public class MainFrame extends JFrame {
         });
     }
     
+    private boolean shuttingDown;
+    private void shutdownApplication() {
+        if (shuttingDown) return;
+        shuttingDown = true;
+        setEnabled(false);
+        if (botTurnTimer != null) botTurnTimer.stop();
+        closeNetworkSession(true);
+        AccountClient oldAccount = accountClient;
+        accountClient = null;
+        accountId = null;
+        // Queue behind existing PVP disconnect; do not block the Swing thread.
+        networkExecutor.execute(() -> {
+            try {
+                if (oldAccount != null) oldAccount.close();
+            } catch (java.io.IOException ex) {
+                System.err.println(java.time.OffsetDateTime.now() + " [ACCOUNT client] CLOSE_FAILED " + ex);
+            } finally {
+                SwingUtilities.invokeLater(() -> { dispose(); System.exit(0); });
+            }
+        });
+        networkExecutor.shutdown();
+        Timer fallback = new Timer(7000, e -> {
+            System.err.println(java.time.OffsetDateTime.now() + " [CLIENT] Shutdown timeout; exiting");
+            System.exit(0);
+        });
+        fallback.setRepeats(false);
+        fallback.start();
+    }
+
     private void closeNetworkSession(boolean intentional) {
     	if (intentional) {
             disconnectHandled = true;
@@ -337,7 +346,8 @@ public class MainFrame extends JFrame {
             networkExecutor.execute(() -> {
                 try {
                     oldClient.disconnect();
-                } catch (Exception ignored) {
+                } catch (Exception ex) {
+                    System.err.println(java.time.OffsetDateTime.now() + " [PVP client] DISCONNECT_FAILED " + ex);
                 }
             });
         }
@@ -1146,7 +1156,7 @@ public class MainFrame extends JFrame {
         	GameResult result = gameManager.finishGame(isVictory ? localPlayer.getId() : opponentPlayer.getId());
             if (result != null) {
                 while (databaseTask(() -> {
-                    results.saveBotMatch(result, accountId, localPlayer.getId());
+                    authenticatedAccountConnection().saveBotMatch(result, localPlayer.getId());
                     return Boolean.TRUE;
                 }) == null) {
                     if (JOptionPane.showConfirmDialog(this, "전적 저장을 다시 시도할까요?", "저장 실패",
@@ -1208,13 +1218,29 @@ public class MainFrame extends JFrame {
     }
     
     private boolean requireLogin() {
-        if (accountId != null) return true;
+        if (accountId != null && accountClient != null && accountClient.isConnected()) return true;
+        accountId = null;
         JOptionPane.showMessageDialog(this, "먼저 로그인해 주세요.");
         return false;
     }
 
+    private AccountClient accountConnection() throws java.io.IOException {
+        if (accountClient == null || !accountClient.isConnected()) {
+            accountClient = new AccountClient(serverHost);
+        }
+        return accountClient;
+    }
+
+    private AccountClient authenticatedAccountConnection() throws java.io.IOException {
+        AccountClient client = accountClient;
+        if (client == null || !client.isConnected() || !accountId.equals(client.getAccountId())) {
+            throw new IllegalArgumentException("계정 서버에 다시 로그인해 주세요.");
+        }
+        return client;
+    }
+
     private <T> T databaseTask(Callable<T> task) {
-        JDialog progress = new JDialog(this, "Database", true);
+        JDialog progress = new JDialog(this, "Account Server", true);
         progress.add(new JLabel("  처리 중입니다…  ", SwingConstants.CENTER));
         progress.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
         progress.pack();
@@ -1232,14 +1258,14 @@ public class MainFrame extends JFrame {
         } catch (ExecutionException e) {
             Throwable cause = e.getCause();
             JOptionPane.showMessageDialog(this, cause instanceof IllegalArgumentException
-                    || cause instanceof IllegalStateException ? cause.getMessage() : "DB 연결 및 테이블 설정을 확인하세요.");
+                    || cause instanceof IllegalStateException ? cause.getMessage() : "계정 서버 연결을 확인하고 필요하면 다시 로그인하세요.");
         }
         return null;
     }
 
     private void showMatchHistoryDialog() {
         if (!requireLogin()) return;
-        var history = databaseTask(() -> results.findForAccount(accountId, 50));
+        var history = databaseTask(() -> authenticatedAccountConnection().getHistory());
         if (history == null) return;
         String[] columns = {"Winner", "Loser", "Duration (s)", "Total Turns", "Finished At"};
         DefaultTableModel model = new DefaultTableModel(columns, 0);
@@ -1364,7 +1390,20 @@ public class MainFrame extends JFrame {
     }
 	public static void main(String[] args) {
 		// TODO Auto-generated method stub
-		SwingUtilities.invokeLater(MainFrame::new);
+		SwingUtilities.invokeLater(() -> {
+            while (true) {
+                String host = JOptionPane.showInputDialog(null,
+                        "Enter server IP or hostname:", "127.0.0.1");
+                if (host == null) return;
+                host = host.trim();
+                if (host.isEmpty() || host.chars().anyMatch(Character::isWhitespace)) {
+                    JOptionPane.showMessageDialog(null, "Enter a valid server address.");
+                    continue;
+                }
+                new MainFrame(host);
+                return;
+            }
+        });
 	}
 	
 	private JPanel createTranslucentCard() {

@@ -38,6 +38,11 @@ public class GameClient {
 
 	/** 서버 메시지를 수신하는 전용 스레드 */
 	private Thread receiverThread;
+    private volatile String remote = "unknown";
+    private volatile String lastMessage = "NONE";
+    private void log(String event, Exception e) {
+        System.err.println(java.time.OffsetDateTime.now() + " [PVP client] " + event + " remote=" + remote + " last=" + lastMessage + (e == null ? "" : " " + e));
+    }
 
 	
 	/**
@@ -98,7 +103,9 @@ public class GameClient {
 			throw new IOException("이전 연결을 정리 중입니다. 다시 시도해주세요.");
 		}
 
-		socket = new Socket();
+		remote = host + ":" + port;
+        lastMessage = "NONE";
+        socket = new Socket();
 
 		try {
 
@@ -158,6 +165,7 @@ public class GameClient {
 				if (received instanceof Message) {
 
 					Message message = (Message) received;
+                    lastMessage = String.valueOf(message.getType());
 
 					if (listener != null) {
 						listener.onMessageReceived(message);
@@ -170,15 +178,18 @@ public class GameClient {
 
 		} catch (EOFException e) {
 
-			System.out.println("서버 연결 종료");
+			log("PEER_EOF", null);
 
 		} catch (IOException | ClassNotFoundException e) {
 
 			if (connected) {
-				System.out.println("수신 오류: " + e.getMessage());
+				log("RECEIVE_FAILED", e);
 			}
 
-		} finally {
+		} catch (RuntimeException e) {
+            log("LISTENER_FAILED", e);
+            e.printStackTrace(System.err);
+        } finally {
 
 			close();
 
@@ -221,7 +232,7 @@ public class GameClient {
 
 		} catch (IOException e) {
 
-			System.out.println("연결 종료 요청 오류: " + e.getMessage());
+			log("DISCONNECT_FAILED", e);
 
 		} finally {
 
@@ -234,7 +245,8 @@ public class GameClient {
 	 */
 	private synchronized void close() {
 
-		connected = false;
+		if (socket != null) log("CLOSE", null);
+        connected = false;
 
 		try {
 

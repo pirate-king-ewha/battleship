@@ -93,46 +93,4 @@ public final class UserDao {
 
         return null;
     }
-
-    public String issueLanTicket(String input, char[] password) throws SQLException {
-        String id = login(input, password);
-        String token = java.util.UUID.randomUUID().toString();
-        String sql = "INSERT INTO lan_login_tickets(user_id,token_hash,expires_at) "
-                + "VALUES (?,UNHEX(SHA2(?,256)),CURRENT_TIMESTAMP + INTERVAL 60 SECOND) "
-                + "ON DUPLICATE KEY UPDATE token_hash=VALUES(token_hash),expires_at=VALUES(expires_at)";
-        try (Connection c = DatabaseConnection.open(); PreparedStatement s = c.prepareStatement(sql)) {
-            s.setString(1, id);
-            s.setString(2, token);
-            s.executeUpdate();
-        }
-        return token;
-    }
-
-    public String consumeLanTicket(String token) throws SQLException {
-        if (token == null || token.length() != 36) return null;
-        String sql = "SELECT user_id FROM lan_login_tickets WHERE token_hash=UNHEX(SHA2(?,256)) "
-                + "AND expires_at>CURRENT_TIMESTAMP FOR UPDATE";
-        try (Connection c = DatabaseConnection.open()) {
-            c.setAutoCommit(false);
-            try (PreparedStatement lookup = c.prepareStatement(sql);
-                 PreparedStatement remove = c.prepareStatement("DELETE FROM lan_login_tickets WHERE user_id=?")) {
-                lookup.setString(1, token);
-                String id;
-                try (ResultSet rows = lookup.executeQuery()) {
-                    if (!rows.next()) {
-                        c.rollback();
-                        return null;
-                    }
-                    id = rows.getString(1);
-                }
-                remove.setString(1, id);
-                remove.executeUpdate();
-                c.commit();
-                return id;
-            } catch (SQLException e) {
-                c.rollback();
-                throw e;
-            }
-        }
-    }
 }
