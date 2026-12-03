@@ -37,6 +37,10 @@ public enum MessageType {
     /** 함선 배치 및 이동 결과 */
     PLACEMENT_RESULT,
 
+    /** 전체 함선 랜덤 배치 요청 및 응답 */
+    RANDOM_PLACE,
+    RANDOM_PLACE_RESULT,
+
     /** 상대방 보드에 대한 공격 요청 */
     ATTACK,
 
