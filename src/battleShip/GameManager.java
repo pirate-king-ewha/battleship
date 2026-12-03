@@ -3,6 +3,9 @@ package battleShip;
 import battleShip_Controllers.GameContext;
 import battleShip_Controllers.SetupController;
 import battleShip_Controllers.PlacementController;
+
+import java.util.List;
+
 import battleShip_Controllers.BattleController;
 import battleShip_Controllers.BotController;
 
@@ -11,6 +14,7 @@ import battleShip_DTOs.BoardView;
 import battleShip_DTOs.GameResult;
 import battleShip_DTOs.PlacementResult;
 import battleShip_DTOs.DiceResult;
+import battleShip_DTOs.ShipPlacement;
 
 import battleShip_Enums.AttackStatus;
 import battleShip_Enums.Direction;
@@ -112,6 +116,15 @@ public class GameManager {
 
         return placementController.placeShip(
             playerId, type, pos, direction);
+    }
+    
+    /**
+     * 플레이어의 전체 함선을 랜덤 배치한다.
+     * Randomly places a player's entire fleet.
+     */
+    public List<ShipPlacement> randomPlaceAllShips(String playerId) {
+
+        return placementController.randomPlaceAllShips(playerId);
     }
 
     /**

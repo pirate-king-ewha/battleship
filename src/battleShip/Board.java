@@ -11,6 +11,9 @@ import battleShip_Enums.Direction;
 import battleShip_Enums.ErrorCode;
 import battleShip_Enums.ShipType;
 
+import java.util.Random;
+import battleShip_DTOs.ShipPlacement;
+
 /**
  * 배틀쉽 게임에서 한 플레이어의 보드를 관리하는 클래스.
  * Manages a player's board in the Battleship game.
@@ -94,6 +97,8 @@ public class Board {
      * @param direction 배치 방향 / Placement direction
      * @return 성공 여부, 함선 ID 및 오류 코드 / Placement result
      */
+    
+    
     public PlacementResult placeShip(ShipType type, Coordinate pos,
                                      Direction direction) {
         if (!canPlaceShip(type, pos, direction)) {
@@ -106,6 +111,128 @@ public class Board {
         ships.add(ship);
 
         return new PlacementResult(true, shipId, null);
+    }
+    
+    /**
+     * 전체 함선을 무작위로 배치한다.
+     * Randomly places the entire fleet.
+     *
+     * 모든 함선 배치 성공 시 기존 함선을 교체한다.
+     * Replaces existing ships only when the entire fleet is placed.
+     *
+     * @return 함선 배치 정보 목록, 실패 시 null
+     *         List of ship placements, or null on failure
+     */
+    public List<ShipPlacement> randomPlaceAllShips() {
+
+        // 보드 크기 검사 / Check board size
+        if (size < ShipType.BATTLESHIP.getSize()) {
+            return null;
+        }
+
+        // 공격 기록이 있는 보드의 재배치 방지 / Prevent replacing an attacked board
+        for (int row = 0; row < size; row++) {
+            for (int col = 0; col < size; col++) {
+                if (attacked[row][col] || autoRevealed[row][col]) {
+                    return null;
+                }
+            }
+        }
+
+        Random random = new Random();
+
+        ShipType[] types = {
+            ShipType.BATTLESHIP,
+            ShipType.CRUISER,
+            ShipType.DESTROYER,
+            ShipType.SUBMARINE
+        };
+
+        // 전체 배치 최대 100회 시도 / Try up to 100 complete placements
+        for (int attempt = 0; attempt < 100; attempt++) {
+
+            Board candidate = new Board(size);
+            List<ShipPlacement> placements = new ArrayList<>();
+
+            boolean success = true;
+
+            for (ShipType type : types) {
+
+                int count = getMaxShipCount(type);
+
+                for (int i = 0; i < count; i++) {
+
+                    ShipPlacement placement =
+                        candidate.placeRandomShip(type, random);
+
+                    if (placement == null) {
+                        success = false;
+                        break;
+                    }
+
+                    placements.add(placement);
+                }
+
+                if (!success) {
+                    break;
+                }
+            }
+
+            // 전체 배치 성공 시 기존 함선 교체 / Replace ships on complete success
+            if (success && candidate.allShipsPlaced()) {
+
+                ships.clear();
+                ships.addAll(candidate.ships);
+
+                return placements;
+            }
+        }
+
+        return null;
+    }
+    
+    /**
+     * 함선 한 척을 무작위로 배치한다.
+     * Randomly places a single ship.
+     *
+     * @return 배치 정보, 실패 시 null
+     *         Ship placement information, or null on failure
+     */
+    private ShipPlacement placeRandomShip(ShipType type,
+                                          Random random) {
+
+        // 함선 한 척당 최대 100회 시도 / Try up to 100 times per ship
+        for (int attempt = 0; attempt < 100; attempt++) {
+
+            int row = random.nextInt(size);
+            int col = random.nextInt(size);
+
+            Direction direction;
+
+            if (random.nextBoolean()) {
+                direction = Direction.HORIZONTAL;
+            } else {
+                direction = Direction.VERTICAL;
+            }
+
+            Coordinate pos = new Coordinate(row, col);
+
+            // 기존 배치 기능 재사용 / Reuse existing placement logic
+            PlacementResult result = placeShip(type, pos, direction);
+
+            if (result.isSuccess()) {
+
+                return new ShipPlacement(
+                    result.getShipId(),
+                    type,
+                    row,
+                    col,
+                    direction
+                );
+            }
+        }
+
+        return null;
     }
 
     /**

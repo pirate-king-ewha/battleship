@@ -8,6 +8,9 @@ import battleShip_Enums.ErrorCode;
 import battleShip_Enums.GameState;
 import battleShip_Enums.ShipType;
 
+import java.util.List;
+import battleShip_DTOs.ShipPlacement;
+
 /**
  * 함선 배치 및 이동 요청을 검증하고 Board에 위임한다.
  * Validates placement and movement requests and delegates to Board.
@@ -47,6 +50,32 @@ public class PlacementController {
 
         return player.getBoard().placeShip(
             type, pos, direction);
+    }
+    
+    /**
+     * 플레이어의 전체 함선 랜덤 배치 요청을 처리한다.
+     * Handles a player's random fleet placement request.
+     */
+    public List<ShipPlacement> randomPlaceAllShips(String playerId) {
+
+        Player player = context.findPlayer(playerId);
+
+        // 플레이어 존재 여부 검사 / Validate player
+        if (player == null) {
+            return null;
+        }
+
+        // 배치 단계 여부 검사 / Validate placement phase
+        if (context.gameState != GameState.PLACING) {
+            return null;
+        }
+
+        // Ready 상태 검사 / Check ready status
+        if (player.isReady()) {
+            return null;
+        }
+
+        return player.getBoard().randomPlaceAllShips();
     }
 
     /**
