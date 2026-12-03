@@ -19,6 +19,14 @@ public class ClientHandler implements Runnable {
 
 	/** 클라이언트와 연결된 소켓 */
 	private final Socket socket;
+    private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
+    private volatile String lastMessage = "NONE";
+    public boolean isClosed() { return closed.get() || socket.isClosed(); }
+    public String remote() { return String.valueOf(socket.getRemoteSocketAddress()); }
+    public void logFailure(String event, Exception e) {
+        System.err.println(java.time.OffsetDateTime.now() + " [PVP] " + event
+                + " remote=" + remote() + " last=" + lastMessage + " " + e);
+    }
 
 	/** 현재 클라이언트를 관리하는 서버 */
 	private final GameServer server;
@@ -60,7 +68,7 @@ public class ClientHandler implements Runnable {
 			// 정상적인 게임 진행 중에는 수신 시간 제한 해제
 			socket.setSoTimeout(0);
 
-			while (!socket.isClosed()) {
+			while (!isClosed()) {
 
 				Object received = input.readObject();
 
@@ -76,11 +84,14 @@ public class ClientHandler implements Runnable {
 
 		} catch (EOFException e) {
 
-			System.out.println("클라이언트 접속 종료");
+			System.out.println(java.time.OffsetDateTime.now() + " [PVP] EOF remote=" + remote() + " last=" + lastMessage);
 
 		} catch (IOException | ClassNotFoundException e) {
 
-			System.out.println("통신 오류: " + e.getMessage());
+			if (!isClosed()) logFailure("RECEIVE_FAILED", e);
+        } catch (RuntimeException e) {
+            logFailure("HANDLER_FAILED", e);
+            e.printStackTrace(System.err);
 
 		} finally {
 
@@ -97,7 +108,8 @@ public class ClientHandler implements Runnable {
 	 */
 	private void handleMessage(Message message) throws IOException {
 
-		System.out.println("수신 메시지: " + message.getType());
+		lastMessage = String.valueOf(message.getType());
+        System.out.println(java.time.OffsetDateTime.now() + " [PVP] remote=" + remote() + " 수신 메시지: " + lastMessage);
 
 		if (message.getType() == null) {
 
@@ -135,7 +147,7 @@ public class ClientHandler implements Runnable {
 			break;
 
 		case DISCONNECT:
-
+            System.out.println(java.time.OffsetDateTime.now() + " [PVP] CLIENT_DISCONNECT remote=" + remote());
 			close();
 
 			break;
@@ -200,7 +212,8 @@ public class ClientHandler implements Runnable {
 	 */
 	public synchronized void sendMessage(Message message) throws IOException {
 
-		output.writeObject(message);
+		if (isClosed() || output == null) throw new IOException("Connection unavailable");
+        output.writeObject(message);
 		output.reset();
 		output.flush();
 	}
@@ -209,6 +222,8 @@ public class ClientHandler implements Runnable {
 	 * 클라이언트와의 소켓 연결을 종료한다.
 	 */
 	public void close() {
+        if (!closed.compareAndSet(false, true)) return;
+        System.out.println(java.time.OffsetDateTime.now() + " [PVP] CLOSE remote=" + remote() + " last=" + lastMessage);
 
 		try {
 

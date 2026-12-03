@@ -45,19 +45,24 @@ public final class AccountServer {
             client.setSoTimeout(READ_TIMEOUT_MS);
             handleClient(client);
         } catch (IOException e) {
-            System.err.println("TLS connection closed: " + e.getClass().getSimpleName());
+            System.err.println(java.time.OffsetDateTime.now() + " [ACCOUNT] TLS_FAILED remote=" + socket.getRemoteSocketAddress() + " " + e);
         }
     }
 
     private static void handleClient(Socket socket) {
         // Login state belongs to this connection, not to a global variable.
         String accountId = null;
+        String lastCommand = "NONE";
         AccountService service = new AccountService();
         try (Socket client = socket;
              DataInputStream in = new DataInputStream(new BufferedInputStream(client.getInputStream()));
              DataOutputStream out = new DataOutputStream(new BufferedOutputStream(client.getOutputStream()))) {
             while (true) {
                 String command = in.readUTF();
+                lastCommand = switch (command) {
+                    case "REGISTER", "LOGIN", "HISTORY", "SAVE_BOT_MATCH", "LOGOUT", "QUIT" -> command;
+                    default -> "UNKNOWN";
+                };
                 switch (command) {
                     case "REGISTER": {
                         String id = in.readUTF();
@@ -158,9 +163,9 @@ public final class AccountServer {
                 }
             }
         } catch (EOFException | SocketTimeoutException e) {
-            // Normal disconnect or idle timeout.
+            System.out.println(java.time.OffsetDateTime.now() + " [ACCOUNT] END remote=" + socket.getRemoteSocketAddress() + " last=" + lastCommand + " " + e.getClass().getSimpleName());
         } catch (IOException e) {
-            System.err.println("Account connection closed: " + e.getClass().getSimpleName());
+            System.err.println(java.time.OffsetDateTime.now() + " [ACCOUNT] IO_FAILED remote=" + socket.getRemoteSocketAddress() + " last=" + lastCommand + " " + e);
         }
     }
 

@@ -170,7 +170,12 @@ public class MainFrame extends JFrame {
     public MainFrame(String serverHost) {
         this.serverHost = serverHost;
         setTitle("해적왕 - Battleship (" + playerNickname + ")");
-        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
+        addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override public void windowClosing(java.awt.event.WindowEvent e) {
+                shutdownApplication();
+            }
+        });
         setSize(1060, 720);
         
         rootCardLayout = new CardLayout();
@@ -291,6 +296,35 @@ public class MainFrame extends JFrame {
         });
     }
     
+    private boolean shuttingDown;
+    private void shutdownApplication() {
+        if (shuttingDown) return;
+        shuttingDown = true;
+        setEnabled(false);
+        if (botTurnTimer != null) botTurnTimer.stop();
+        closeNetworkSession(true);
+        AccountClient oldAccount = accountClient;
+        accountClient = null;
+        accountId = null;
+        // Queue behind existing PVP disconnect; do not block the Swing thread.
+        networkExecutor.execute(() -> {
+            try {
+                if (oldAccount != null) oldAccount.close();
+            } catch (java.io.IOException ex) {
+                System.err.println(java.time.OffsetDateTime.now() + " [ACCOUNT client] CLOSE_FAILED " + ex);
+            } finally {
+                SwingUtilities.invokeLater(() -> { dispose(); System.exit(0); });
+            }
+        });
+        networkExecutor.shutdown();
+        Timer fallback = new Timer(7000, e -> {
+            System.err.println(java.time.OffsetDateTime.now() + " [CLIENT] Shutdown timeout; exiting");
+            System.exit(0);
+        });
+        fallback.setRepeats(false);
+        fallback.start();
+    }
+
     private void closeNetworkSession(boolean intentional) {
     	if (intentional) {
             disconnectHandled = true;
@@ -312,7 +346,8 @@ public class MainFrame extends JFrame {
             networkExecutor.execute(() -> {
                 try {
                     oldClient.disconnect();
-                } catch (Exception ignored) {
+                } catch (Exception ex) {
+                    System.err.println(java.time.OffsetDateTime.now() + " [PVP client] DISCONNECT_FAILED " + ex);
                 }
             });
         }

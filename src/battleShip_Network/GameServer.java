@@ -80,7 +80,7 @@ public class GameServer {
                 synchronized (this) {
 
                 		if (resetPending || clients.size() >= MAX_PLAYERS) {
-                        System.out.println("접속 인원 초과");
+                        System.out.println(java.time.OffsetDateTime.now() + " [PVP] REJECT remote=" + socket.getRemoteSocketAddress() + " active=" + clients.size() + " resetPending=" + resetPending);
                         socket.close();
                         continue;
                     }
@@ -117,7 +117,7 @@ public class GameServer {
     public synchronized void removeClient(
             ClientHandler client) {
 
-        clients.remove(client);
+        if (!clients.remove(client)) return;
         accounts.remove(client);
 
         // 기존 재도전 요청 제거
@@ -332,6 +332,7 @@ public class GameServer {
     private synchronized void broadcast(Message message) {
 
         for (ClientHandler client : players.keySet()) {
+            if (client.isClosed()) continue;
 
             try {
 
@@ -339,8 +340,7 @@ public class GameServer {
 
             } catch (IOException e) {
 
-                System.out.println("메시지 전송 실패: "
-                        + e.getMessage());
+                client.logFailure("SEND_FAILED", e);
 
                 client.close();
             }
@@ -868,12 +868,12 @@ public class GameServer {
 
             try {
 
+                if (client.isClosed()) continue;
                 client.sendMessage(message);
 
             } catch (IOException e) {
 
-                System.out.println("보드 전송 오류: "
-                        + e.getMessage());
+                client.logFailure("BOARD_SEND_FAILED", e);
 
                 client.close();
             }
