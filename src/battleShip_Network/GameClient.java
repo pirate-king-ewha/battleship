@@ -45,8 +45,13 @@ public class GameClient {
 	 * @throws IOException 메시지 전송 중 오류 발생 시
 	 */
 	public void registerPlayer() throws IOException {
+        registerPlayer(null);
+    }
+
+    public void registerPlayer(String ticket) throws IOException {
 
 		Message message = new Message(MessageType.REGISTER_PLAYER);
+        if (ticket != null) message.put("ticket", ticket);
 
 		sendMessage(message);
 	}
