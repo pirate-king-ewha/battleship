@@ -416,6 +416,48 @@ public class Board {
 
         return true;
     }
+    
+    /**
+     * 침몰하지 않은 전체 함선 수를 반환한다.
+     * Returns the total number of surviving ships.
+     */
+    public int getRemainingShipCount() {
+
+        int count = 0;
+
+        for (Ship ship : ships) {
+
+            if (!ship.isSunk()) {
+                count++;
+            }
+        }
+
+        return count;
+    }
+    
+    /**
+     * 지정된 종류의 생존 함선 수를 반환한다.
+     * Returns the number of surviving ships of the given type.
+     */
+    public int getRemainingShipCount(ShipType type) {
+
+        if (type == null) {
+            return -1;
+        }
+
+        int count = 0;
+
+        for (Ship ship : ships) {
+
+            if (ship.getType() == type
+                    && !ship.isSunk()) {
+
+                count++;
+            }
+        }
+
+        return count;
+    }
 
     /**
      * 자신의 함선 위치와 공격 기록을 포함한 보드를 반환한다.
