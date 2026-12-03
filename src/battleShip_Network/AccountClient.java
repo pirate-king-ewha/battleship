@@ -3,6 +3,7 @@ package battleShip_Network;
 import battleShip_DTOs.GameResult;
 import java.io.*;
 import java.net.*;
+import javax.net.ssl.*;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -20,10 +21,11 @@ public final class AccountClient implements AutoCloseable {
     }
 
     public AccountClient(String host, int port) throws IOException {
-        socket = new Socket();
+        socket = AccountTls.clientSocket();
         try {
             socket.connect(new InetSocketAddress(host, port), 5000);
             socket.setSoTimeout(15000);
+            ((SSLSocket) socket).startHandshake();
             in = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
             out = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()));
         } catch (IOException | RuntimeException e) {

@@ -4,6 +4,7 @@ import battleShip_DB.AccountService;
 import battleShip_DTOs.GameResult;
 import java.io.*;
 import java.net.*;
+import javax.net.ssl.*;
 import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.List;
@@ -21,20 +22,30 @@ public final class AccountServer {
         ExecutorService workers = new ThreadPoolExecutor(
                 MAX_CLIENTS, MAX_CLIENTS, 0L, TimeUnit.MILLISECONDS,
                 new SynchronousQueue<>(), new ThreadPoolExecutor.AbortPolicy());
-        try (ServerSocket server = new ServerSocket()) {
+        try (SSLServerSocket server = AccountTls.serverSocket()) {
             server.bind(new InetSocketAddress(host, PORT));
             System.out.println("AccountServer listening on " + host + ":" + PORT);
             while (true) {
                 Socket socket = server.accept();
                 try {
-                    socket.setSoTimeout(READ_TIMEOUT_MS);
-                    workers.execute(() -> handleClient(socket));
-                } catch (IOException | RejectedExecutionException e) {
+                    workers.execute(() -> handleTlsClient((SSLSocket) socket));
+                } catch (RejectedExecutionException e) {
                     socket.close();
                 }
             }
         } finally {
             workers.shutdownNow();
+        }
+    }
+
+    private static void handleTlsClient(SSLSocket socket) {
+        try (SSLSocket client = socket) {
+            client.setSoTimeout(10000);
+            client.startHandshake();
+            client.setSoTimeout(READ_TIMEOUT_MS);
+            handleClient(client);
+        } catch (IOException e) {
+            System.err.println("TLS connection closed: " + e.getClass().getSimpleName());
         }
     }
 

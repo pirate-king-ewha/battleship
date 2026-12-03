@@ -43,7 +43,7 @@ public class MainFrame extends JFrame {
     
     //home screen
     private String accountId;
-    private final String serverHost = "127.0.0.1";
+    private final String serverHost;
     private AccountClient accountClient;
     private HomePanel homePanel; //change
     private boolean isBotMode = true;
@@ -164,6 +164,11 @@ public class MainFrame extends JFrame {
             BorderFactory.createEmptyBorder(9, 9, 9, 9));
     
     public MainFrame() {
+        this("127.0.0.1");
+    }
+
+    public MainFrame(String serverHost) {
+        this.serverHost = serverHost;
         setTitle("해적왕 - Battleship (" + playerNickname + ")");
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setSize(1060, 720);
@@ -236,37 +241,8 @@ public class MainFrame extends JFrame {
             return;
         }
         
-        //PVP 모드: 서버 IP 및 Port 입력 다이얼로그 표시 | PVP-режим: диалог ввода IP и порта сервера
-        JTextField hostField = new JTextField("127.0.0.1", 15);
-        JTextField portField = new JTextField("5000", 6);
-        JPanel connPanel = new JPanel(new GridLayout(2, 2, 8, 8));
-        connPanel.add(new JLabel("Server IP:"));
-        connPanel.add(hostField);
-        connPanel.add(new JLabel("Server Port:"));
-        connPanel.add(portField);
-        
-        int option = JOptionPane.showConfirmDialog(
-                this,
-                connPanel,
-                "Connect to PVP Server",
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.PLAIN_MESSAGE
-        );
-        if (option != JOptionPane.OK_OPTION) {
-            return;
-        }
-        
-        String host = hostField.getText().trim();
-        int port;
-        try {
-            port = Integer.parseInt(portField.getText().trim());
-            if (host.isEmpty() || port < 1 || port > 65535) throw new NumberFormatException();
-        } catch (NumberFormatException ex) {
-            JOptionPane.showMessageDialog(this, "올바른 IP와 Port 번호(1~65535)를 입력하세요.", "Invalid Address", JOptionPane.ERROR_MESSAGE);
-            return;
-        }
-        
-        connectToPvpServer(host, port);
+        // Reuse the account server host for PVP; GameServer uses port 5000.
+        connectToPvpServer(serverHost, 5000);
     }
     
     private void connectToPvpServer(String host, int port) {
@@ -1379,7 +1355,20 @@ public class MainFrame extends JFrame {
     }
 	public static void main(String[] args) {
 		// TODO Auto-generated method stub
-		SwingUtilities.invokeLater(MainFrame::new);
+		SwingUtilities.invokeLater(() -> {
+            while (true) {
+                String host = JOptionPane.showInputDialog(null,
+                        "Enter server IP or hostname:", "127.0.0.1");
+                if (host == null) return;
+                host = host.trim();
+                if (host.isEmpty() || host.chars().anyMatch(Character::isWhitespace)) {
+                    JOptionPane.showMessageDialog(null, "Enter a valid server address.");
+                    continue;
+                }
+                new MainFrame(host);
+                return;
+            }
+        });
 	}
 	
 	private JPanel createTranslucentCard() {
