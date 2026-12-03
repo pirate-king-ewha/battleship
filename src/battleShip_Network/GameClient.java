@@ -39,23 +39,23 @@ public class GameClient {
 	/** 서버 메시지를 수신하는 전용 스레드 */
 	private Thread receiverThread;
 
+	
 	/**
+	 * 로그인한 계정 ID를 이용하여
 	 * 서버에 플레이어 등록을 요청한다.
 	 *
+	 * @param accountId 로그인한 사용자 계정 ID
 	 * @throws IOException 메시지 전송 중 오류 발생 시
 	 */
-	public void registerPlayer() throws IOException {
-        registerPlayer(null);
-    }
+	public void registerPlayer(String accountId) throws IOException {
 
-    public void registerPlayer(String ticket) throws IOException {
+	    Message message =
+	            new Message(MessageType.REGISTER_PLAYER);
 
-		Message message = new Message(MessageType.REGISTER_PLAYER);
-        if (ticket != null) message.put("ticket", ticket);
+	    message.put("accountId", accountId);
 
-		sendMessage(message);
+	    sendMessage(message);
 	}
-
 	/**
 	 * 게임 클라이언트 객체를 생성한다.
 	 *

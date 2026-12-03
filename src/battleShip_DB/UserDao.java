@@ -61,6 +61,38 @@ public final class UserDao {
         }
         throw new IllegalArgumentException("아이디 또는 비밀번호를 확인하세요.");
     }
+    
+    /**
+     * 데이터베이스에 존재하는 사용자 계정을 조회한다.
+     *
+     * @param input 조회할 사용자 계정 ID
+     * @return 계정이 존재하면 해당 ID, 존재하지 않으면 null
+     * @throws SQLException 데이터베이스 조회 중 오류 발생 시
+     */
+    public String findAccount(String input) throws SQLException {
+
+        // 기존 계정 ID 형식 검사
+        String id = normalize(input);
+
+        String sql =
+                "SELECT user_id FROM users WHERE user_id = ?";
+
+        try (Connection c = DatabaseConnection.open();
+             PreparedStatement s = c.prepareStatement(sql)) {
+
+            s.setString(1, id);
+
+            try (ResultSet rows = s.executeQuery()) {
+
+                if (rows.next()) {
+
+                    return rows.getString("user_id");
+                }
+            }
+        }
+
+        return null;
+    }
 
     public String issueLanTicket(String input, char[] password) throws SQLException {
         String id = login(input, password);

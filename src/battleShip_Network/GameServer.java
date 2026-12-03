@@ -194,16 +194,24 @@ public class GameServer {
     
     /**
      * 클라이언트를 게임의 플레이어로 등록한다.
+     *
+     * 전달받은 계정 ID가 데이터베이스에 존재하는지
+     * 확인하고 동일 계정의 중복 참가를 방지한다.
+     *
      * 이미 등록된 클라이언트는 기존 플레이어 정보를 반환한다.
      *
      * @param client 등록을 요청한 클라이언트
+     * @param accountId 등록할 사용자 계정 ID
      * @throws IOException 등록 결과 전송 중 오류 발생 시
      */
     public synchronized void registerPlayer(
-            ClientHandler client, String ticket) throws IOException {
+            ClientHandler client, String accountId)
+            throws IOException {
 
-        Message response = new Message(MessageType.REGISTER_RESULT);
+        Message response =
+                new Message(MessageType.REGISTER_RESULT);
 
+        // 세션 초기화 중이거나 유효하지 않은 연결인지 확인
         if (resetPending || !clients.contains(client)) {
 
             response.put("success", "false");
@@ -221,18 +229,64 @@ public class GameServer {
         if (isNewPlayer) {
 
             String account;
-            try {
-                account = new battleShip_DB.UserDao().consumeLanTicket(ticket);
-            } catch (java.sql.SQLException | IllegalStateException e) {
-                account = null;
-                System.err.println("계정 확인 실패: " + e.getMessage());
-            }
-            if (account == null || accounts.containsValue(account)) {
+
+            // 계정 ID가 전달되었는지 확인
+            if (accountId == null || accountId.isBlank()) {
+
                 response.put("success", "false");
-                response.put("message", "다시 로그인하거나 다른 계정을 사용하세요.");
+                response.put("message", "로그인 계정 정보가 없습니다.");
+
                 client.sendMessage(response);
                 return;
             }
+
+            // DB에 계정이 존재하는지 확인
+            try {
+
+                account = new battleShip_DB.UserDao()
+                        .findAccount(accountId);
+
+            } catch (IllegalArgumentException e) {
+
+                response.put("success", "false");
+                response.put("message", "올바르지 않은 계정 ID입니다.");
+
+                client.sendMessage(response);
+                return;
+
+            } catch (java.sql.SQLException | IllegalStateException e) {
+
+                System.err.println(
+                        "계정 확인 실패: " + e.getMessage());
+
+                response.put("success", "false");
+                response.put("message", "데이터베이스 연결에 실패했습니다.");
+
+                client.sendMessage(response);
+                return;
+            }
+
+            // 존재하지 않는 계정
+            if (account == null) {
+
+                response.put("success", "false");
+                response.put("message", "존재하지 않는 계정입니다.");
+
+                client.sendMessage(response);
+                return;
+            }
+
+            // 동일 계정의 중복 참가 방지
+            if (accounts.containsValue(account)) {
+
+                response.put("success", "false");
+                response.put("message", "이미 접속 중인 계정입니다.");
+
+                client.sendMessage(response);
+                return;
+            }
+
+            // 기존 Main Logic을 이용하여 플레이어 등록
             player = gameManager.registerPlayer();
 
             if (player == null) {
@@ -244,10 +298,12 @@ public class GameServer {
                 return;
             }
 
+            // 로그인 계정과 네트워크 플레이어 연결
             accounts.put(client, account);
             players.put(client, player);
         }
 
+        // 등록 결과 전송
         response.put("success", "true");
         response.put("playerId", player.getId());
         response.put("gameId", gameManager.getGameId());
@@ -256,15 +312,15 @@ public class GameServer {
         client.sendMessage(response);
 
         // 신규 플레이어가 등록된 경우에만
-        // 전체 플레이어에게 게임 상태를 전송한다.
+        // 전체 플레이어에게 게임 상태 전송
         if (isNewPlayer) {
 
-         System.out.println("플레이어 등록: "
-                 + player.getId());
+            System.out.println("플레이어 등록: "
+                    + player.getId());
 
-         broadcastGameState();
+            broadcastGameState();
         }
-    	}
+    }
     
     
     /**

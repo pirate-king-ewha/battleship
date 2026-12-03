@@ -1369,20 +1369,42 @@ public class MainFrame extends JFrame {
 		
 		try {
 			switch (message.getType()) {
-				case CONNECT_RESULT: {
-					boolean success = Boolean.parseBoolean(message.get("success"));
-					if (success) {
-						disconnectHandled = false;
-						topStatusLabel.setText("Connected! Registering player...");
-						sendNetworkRequest(() -> networkClient.registerPlayer(), "Registration failed");
-					} else {
-						String msg = message.get("message");
-						JOptionPane.showMessageDialog(this, msg != null ? msg : "연결에 실패했습니다.", "Connection Failed", JOptionPane.ERROR_MESSAGE);
-						closeNetworkSession(true);
-						rootCardLayout.show(rootContainer, "HOME");
-					}
-					break;
-				}
+			case CONNECT_RESULT: {
+
+			    boolean success =
+			            Boolean.parseBoolean(message.get("success"));
+
+			    if (success) {
+
+			        disconnectHandled = false;
+
+			        topStatusLabel.setText(
+			                "Connected! Registering player...");
+
+			        GameClient client = networkClient;
+			        String registeredAccount = accountId;
+
+			        sendNetworkRequest(
+			                () -> client.registerPlayer(registeredAccount),
+			                "Registration failed");
+
+			    } else {
+
+			        String msg = message.get("message");
+
+			        JOptionPane.showMessageDialog(
+			                this,
+			                msg != null ? msg : "연결에 실패했습니다.",
+			                "Connection Failed",
+			                JOptionPane.ERROR_MESSAGE);
+
+			        closeNetworkSession(true);
+
+			        rootCardLayout.show(rootContainer, "HOME");
+			    }
+
+			    break;
+			}
 				
 				case REGISTER_RESULT: {
 					boolean success = Boolean.parseBoolean(message.get("success"));

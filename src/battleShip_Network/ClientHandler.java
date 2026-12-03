@@ -124,9 +124,9 @@ public class ClientHandler implements Runnable {
 
 		case REGISTER_PLAYER:
 
-			server.registerPlayer(this, message.get("ticket"));
+		    server.registerPlayer(this, message.get("accountId"));
 
-			break;
+		    break;
 
 		case READY:
 
