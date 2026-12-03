@@ -348,6 +348,11 @@ public class GameClient {
 		sendMessage(message);
 	}
 
+	/** 서버에 전체 함선 랜덤 배치를 요청한다. */
+	public void randomPlaceFleet() throws IOException {
+	    sendMessage(new Message(MessageType.RANDOM_PLACE));
+	}
+
 	/**
 	 * 서버에 이모지 전송을 요청한다.
 	 *

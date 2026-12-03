@@ -19,6 +19,7 @@ import battleShip_Enums.GameState;
 
 import battleShip.Coordinate;
 import battleShip_DTOs.PlacementResult;
+import battleShip_DTOs.ShipPlacement;
 import battleShip_Enums.ShipType;
 import battleShip_Enums.Direction;
 import battleShip_Enums.ErrorCode;
@@ -516,6 +517,35 @@ public class GameServer {
                     + player.getId()
                     + ", " + result.getShipId());
         }
+    }
+
+    /** 전체 함선을 서버에서 재배치하고 요청자에게만 위치를 반환한다. */
+    public synchronized void randomPlaceFleet(ClientHandler client) throws IOException {
+        Message response = new Message(MessageType.RANDOM_PLACE_RESULT);
+        response.put("gameId", gameManager.getGameId());
+        Player player = players.get(client);
+        List<ShipPlacement> fleet = null;
+        if (player != null && !resetPending) {
+            fleet = gameManager.randomPlaceAllShips(player.getId());
+        }
+        boolean success = fleet != null && fleet.size() == 10;
+        response.put("success", String.valueOf(success));
+        if (success) {
+            response.put("count", String.valueOf(fleet.size()));
+            for (int i = 0; i < fleet.size(); i++) {
+                ShipPlacement ship = fleet.get(i);
+                String key = "ship" + i + ".";
+                response.put(key + "id", ship.getShipId());
+                response.put(key + "type", ship.getType().name());
+                response.put(key + "row", String.valueOf(ship.getStartRow()));
+                response.put(key + "col", String.valueOf(ship.getStartCol()));
+                response.put(key + "direction", ship.getDirection().name());
+            }
+            System.out.println("랜덤 배치 완료: " + player.getId());
+        } else {
+            response.put("message", "Random placement failed or is not available now.");
+        }
+        client.sendMessage(response);
     }
     
     /**

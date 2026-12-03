@@ -146,6 +146,10 @@ public class ClientHandler implements Runnable {
 
 			break;
 
+		case RANDOM_PLACE:
+			server.randomPlaceFleet(this);
+			break;
+
 		case MOVE_SHIP:
 
 			server.moveShip(this, message);

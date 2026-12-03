@@ -421,7 +421,7 @@ public class MainFrame extends JFrame {
         
         JPanel leftHeader = new JPanel(new BorderLayout(8, 0));
         leftHeader.setOpaque(false);
-        leftHeader.setPreferredSize(new Dimension(100, 34)); //same size with right title
+        leftHeader.setPreferredSize(new Dimension(100, 48)); // room for sticker and border
         
         ImageIcon btnIcon = StickerHelper.loadSticker(StickerHelper.StickerType.LOSER, 28);
         openStickerBtn = (btnIcon != null) ? new JButton(btnIcon) : new JButton("Stickers");
@@ -465,7 +465,7 @@ public class MainFrame extends JFrame {
         
         JPanel rightHeader = new JPanel(new BorderLayout(8, 0));
         rightHeader.setOpaque(false);
-        rightHeader.setPreferredSize(new Dimension(100, 34));
+        rightHeader.setPreferredSize(new Dimension(100, 48));
         
         
         enemyOceanTitleLabel = new JLabel("ENEMY OCEAN", SwingConstants.CENTER);
@@ -499,7 +499,10 @@ public class MainFrame extends JFrame {
                     if (isBotMode) {
                         autoPlacePlayerFleet();
                     } else {
-                        palettePanel.setStatus("PVP mode: place ships manually on the grid.", new Color(211, 84, 0));
+                        GameClient client = networkClient;
+                        placementPending = true;
+                        palettePanel.setStatus("Randomly placing fleet...", BoardThemeHelper.TEXT_NAVY);
+                        sendNetworkRequest(client::randomPlaceFleet, "Random placement failed");
                     }
                 }, 
                 // Reset
@@ -609,8 +612,25 @@ public class MainFrame extends JFrame {
                 stickerPopupMenu.setVisible(false);
                 if (isBotMode) {
                     showStickerBubble(true, type);
-                } else if (networkClient != null && networkClient.isConnected() && networkGameState == GameState.PLAYING) {
-                    sendNetworkRequest(() -> networkClient.sendEmoji(type.name()), "Emoji failed");
+                } else {
+                    GameClient client = networkClient;
+                    if (client == null || !client.isConnected() || networkGameState != GameState.PLAYING) {
+                        topStatusLabel.setText("Stickers are available during battle only.");
+                        return;
+                    }
+                    int token = networkSessionToken;
+                    networkExecutor.execute(() -> {
+                        try {
+                            client.sendEmoji(type.name());
+                            System.out.println("Sticker sent: " + type.name());
+                        } catch (java.io.IOException ex) {
+                            SwingUtilities.invokeLater(() -> {
+                                if (token != networkSessionToken) return;
+                                topStatusLabel.setText("Sticker send failed: " + ex.getMessage());
+                                topStatusLabel.setForeground(Color.RED);
+                            });
+                        }
+                    });
                 }
             });
             grid.add(itemBtn);
@@ -623,6 +643,8 @@ public class MainFrame extends JFrame {
         targetBubble.setIcon(StickerHelper.loadSticker(type, 36));
         targetBubble.setText(type.caption);
         targetBubble.setVisible(true);
+        targetBubble.getParent().revalidate();
+        targetBubble.getParent().repaint();
         
         if (isLocalPlayer) {
             if (myStickerTimer != null && myStickerTimer.isRunning()) myStickerTimer.stop();
@@ -1491,6 +1513,39 @@ public class MainFrame extends JFrame {
                     break;
 				}
 				
+                case RANDOM_PLACE_RESULT: {
+                    if (!placementPending || pendingPlacement != null) break;
+                    if (!java.util.Objects.equals(networkGameId, message.get("gameId"))) break;
+                    placementPending = false;
+                    if (!Boolean.parseBoolean(message.get("success"))) {
+                        palettePanel.setStatus("Random placement failed: " + message.get("message"), Color.RED);
+                        break;
+                    }
+                    int count = Integer.parseInt(message.get("count"));
+                    if (count != 10) throw new IllegalArgumentException("Invalid fleet size");
+                    Map<String, PlacedShipInfo> newFleet = new HashMap<>();
+                    for (int i = 0; i < count; i++) {
+                        String key = "ship" + i + ".";
+                        String id = message.get(key + "id");
+                        ShipType type = ShipType.valueOf(message.get(key + "type"));
+                        int row = Integer.parseInt(message.get(key + "row"));
+                        int col = Integer.parseInt(message.get(key + "col"));
+                        Direction direction = Direction.valueOf(message.get(key + "direction"));
+                        newFleet.put(id, new PlacedShipInfo(id, type, row, col, direction));
+                    }
+                    if (newFleet.size() != 10) throw new IllegalArgumentException("Invalid ship IDs");
+                    placedShips.clear();
+                    placedShips.putAll(newFleet);
+                    palettePanel.resetPalette();
+                    for (PlacedShipInfo ship : placedShips.values()) {
+                        palettePanel.decrementShipCount(ship.type);
+                    }
+                    rebuildCellMap();
+                    refreshPlayerBoard();
+                    palettePanel.setStatus("Fleet auto-placed! Click READY or drag ships to adjust.", BoardThemeHelper.TEXT_NAVY);
+                    break;
+                }
+
 				case READY_RESULT: {
 					boolean success = Boolean.parseBoolean(message.get("success"));
                     if (success) {
@@ -1710,6 +1765,7 @@ public class MainFrame extends JFrame {
                     try {
                         StickerHelper.StickerType type = StickerHelper.StickerType.valueOf(emojiStr);
                         boolean isLocalPlayer = networkPlayerId != null && networkPlayerId.equals(senderId);
+                        System.out.println("Sticker received: " + senderId + " / " + emojiStr);
                         showStickerBubble(isLocalPlayer, type);
                     } catch (IllegalArgumentException ignored) {
                     }
