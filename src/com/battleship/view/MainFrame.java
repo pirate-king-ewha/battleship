@@ -12,8 +12,7 @@ import battleShip_Enums.GameMode;
 import battleShip.Coordinate;
 import battleShip.GameManager;
 import battleShip.Player;
-import battleShip_DB.UserDao;
-import battleShip_DB.GameResultDao;
+import battleShip_Network.AccountClient;
 import battleShip_DTOs.GameResult;
 import java.util.Arrays;
 import java.util.concurrent.Callable;
@@ -44,8 +43,8 @@ public class MainFrame extends JFrame {
     
     //home screen
     private String accountId;
-    private final UserDao users = new UserDao();
-    private final GameResultDao results = new GameResultDao();
+    private final String serverHost = "127.0.0.1";
+    private AccountClient accountClient;
     private HomePanel homePanel; //change
     private boolean isBotMode = true;
 	
@@ -190,7 +189,7 @@ public class MainFrame extends JFrame {
     			(id, password, statusLabel)-> {
     				if (databaseTask(() -> {
     					try {
-    						users.register(id,  password);
+    						accountConnection().register(id, password);
     						return Boolean.TRUE;
     					} finally {
     						Arrays.fill(password, (char) 0);
@@ -202,7 +201,7 @@ public class MainFrame extends JFrame {
     			(id, password, statusLabel) -> {
     				accountId = databaseTask(() -> {
     					try {
-                            return users.login(id, password);
+                            return accountConnection().login(id, password);
                         } finally {
                             Arrays.fill(password, (char) 0);
                         }
@@ -1146,7 +1145,7 @@ public class MainFrame extends JFrame {
         	GameResult result = gameManager.finishGame(isVictory ? localPlayer.getId() : opponentPlayer.getId());
             if (result != null) {
                 while (databaseTask(() -> {
-                    results.saveBotMatch(result, accountId, localPlayer.getId());
+                    authenticatedAccountConnection().saveBotMatch(result, localPlayer.getId());
                     return Boolean.TRUE;
                 }) == null) {
                     if (JOptionPane.showConfirmDialog(this, "전적 저장을 다시 시도할까요?", "저장 실패",
@@ -1208,13 +1207,29 @@ public class MainFrame extends JFrame {
     }
     
     private boolean requireLogin() {
-        if (accountId != null) return true;
+        if (accountId != null && accountClient != null && accountClient.isConnected()) return true;
+        accountId = null;
         JOptionPane.showMessageDialog(this, "먼저 로그인해 주세요.");
         return false;
     }
 
+    private AccountClient accountConnection() throws java.io.IOException {
+        if (accountClient == null || !accountClient.isConnected()) {
+            accountClient = new AccountClient(serverHost);
+        }
+        return accountClient;
+    }
+
+    private AccountClient authenticatedAccountConnection() throws java.io.IOException {
+        AccountClient client = accountClient;
+        if (client == null || !client.isConnected() || !accountId.equals(client.getAccountId())) {
+            throw new IllegalArgumentException("계정 서버에 다시 로그인해 주세요.");
+        }
+        return client;
+    }
+
     private <T> T databaseTask(Callable<T> task) {
-        JDialog progress = new JDialog(this, "Database", true);
+        JDialog progress = new JDialog(this, "Account Server", true);
         progress.add(new JLabel("  처리 중입니다…  ", SwingConstants.CENTER));
         progress.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
         progress.pack();
@@ -1232,14 +1247,14 @@ public class MainFrame extends JFrame {
         } catch (ExecutionException e) {
             Throwable cause = e.getCause();
             JOptionPane.showMessageDialog(this, cause instanceof IllegalArgumentException
-                    || cause instanceof IllegalStateException ? cause.getMessage() : "DB 연결 및 테이블 설정을 확인하세요.");
+                    || cause instanceof IllegalStateException ? cause.getMessage() : "계정 서버 연결을 확인하고 필요하면 다시 로그인하세요.");
         }
         return null;
     }
 
     private void showMatchHistoryDialog() {
         if (!requireLogin()) return;
-        var history = databaseTask(() -> results.findForAccount(accountId, 50));
+        var history = databaseTask(() -> authenticatedAccountConnection().getHistory());
         if (history == null) return;
         String[] columns = {"Winner", "Loser", "Duration (s)", "Total Turns", "Finished At"};
         DefaultTableModel model = new DefaultTableModel(columns, 0);

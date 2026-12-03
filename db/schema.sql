@@ -23,10 +23,3 @@ CREATE TABLE IF NOT EXISTS game_accounts (
     FOREIGN KEY (game_id) REFERENCES game_results(game_id),
     FOREIGN KEY (user_id) REFERENCES users(user_id)
 );
-
-CREATE TABLE IF NOT EXISTS lan_login_tickets (
-    user_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
-    token_hash BINARY(32) NOT NULL UNIQUE,
-    expires_at DATETIME NOT NULL,
-    FOREIGN KEY (user_id) REFERENCES users(user_id)
-);

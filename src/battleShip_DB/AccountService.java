@@ -31,4 +31,8 @@ public final class AccountService {
             throws SQLException {
         return results.findForAccount(accountId, 50);
     }
+    public void saveBotMatch(battleShip_DTOs.GameResult result, String accountId, String localSlot)
+            throws java.sql.SQLException {
+        new GameResultDao().saveBotMatch(result, accountId, localSlot);
+    }
 }
