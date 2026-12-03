@@ -14,11 +14,32 @@ public class HomePanel extends JPanel {
 	private final JRadioButton pvpModeRadio;
 	private final JLabel signedInLabel;
 	
+	private final JTextField idField;
+	private final JPasswordField passwordField;
+	private final JButton signupBtn;
+	private final JButton loginBtn;
+	private final StyleButton startBtn;
+	private final StyleButton historyBtn;
+	
+	private AuthHandler onSignupHandler;
+	private AuthHandler onLoginHandler;
+	private Runnable onStartGameHandler;
+	private Runnable onShowHistoryHandler;
+	
 	public interface AuthHandler {
 		void onAuth(String id, char[] password, JLabel statusLabel);
 	}
 	
+	public HomePanel() {
+		this(null, null, null, null);
+	}
+	
 	public HomePanel(AuthHandler onSignup, AuthHandler onLogin, Runnable onStartGame, Runnable onShowHistory) {
+		this.onSignupHandler = onSignup;
+		this.onLoginHandler = onLogin;
+		this.onStartGameHandler = onStartGame;
+		this.onShowHistoryHandler = onShowHistory;
+		
 		loadBackground();
 		
 		setLayout(new GridBagLayout());
@@ -48,12 +69,12 @@ public class HomePanel extends JPanel {
 		
 		
 		//title
-		JLabel titleLabel = new JLabel("해적왕 - BATTLESHIP");
+		JLabel titleLabel = new JLabel("эХ┤ьаБьЩХ - BATTLESHIP");
 		titleLabel.setFont(new Font("SansSerif", Font.BOLD, 30));
 		titleLabel.setForeground(BoardThemeHelper.TEXT_NAVY);
 		titleLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
 		
-		JLabel subtitleLabel = new JLabel("⚓ 10×10 Naval Strategy Game ⚓");
+		JLabel subtitleLabel = new JLabel("тЪУ 10├Ч10 Naval Strategy Game тЪУ");
 		subtitleLabel.setFont(new Font("SansSerif", Font.BOLD, 13));
 		subtitleLabel.setForeground(new Color(71, 118, 168));
 		subtitleLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
@@ -66,11 +87,11 @@ public class HomePanel extends JPanel {
 		gbc.insets = new Insets(5, 6, 5, 6);
 		gbc.fill = GridBagConstraints.HORIZONTAL;
 		
-		JTextField idField = createStyledTextField(15);
-		JPasswordField passwordField = createStyledPasswordField(15);
+		idField = createStyledTextField(15);
+		passwordField = createStyledPasswordField(15);
 		
-		JButton signupBtn = createSmallAuthButton("회원가입", new Color(241, 245, 249), BoardThemeHelper.TEXT_NAVY);
-		JButton loginBtn = createSmallAuthButton("로그인", BoardThemeHelper.ACCENT_BLUE, Color.WHITE);
+		signupBtn = createSmallAuthButton("회원가입", new Color(241, 245, 249), BoardThemeHelper.TEXT_NAVY);
+		loginBtn = createSmallAuthButton("로그인", BoardThemeHelper.ACCENT_BLUE, Color.WHITE);
 		
 		Dimension authBtnSize = new Dimension(92, 32);
 		signupBtn.setPreferredSize(authBtnSize);
@@ -111,17 +132,21 @@ public class HomePanel extends JPanel {
 		authPanel.add(signedInLabel, gbc);
 		
 		signupBtn.addActionListener(e -> {
-			String id = idField.getText();
-			char[] pw = passwordField.getPassword();
-			passwordField.setText("");
-			onSignup.onAuth(id, pw, signedInLabel);
+			if (onSignupHandler != null) {
+				String id = idField.getText();
+				char[] pw = passwordField.getPassword();
+				passwordField.setText("");
+				onSignupHandler.onAuth(id, pw, signedInLabel);
+			}
 		});
 		
 		loginBtn.addActionListener(e -> {
-			String id = idField.getText();
-			char[] pw = passwordField.getPassword();
-			passwordField.setText("");
-			onLogin.onAuth(id, pw, signedInLabel);
+			if (onLoginHandler != null) {
+				String id = idField.getText();
+				char[] pw = passwordField.getPassword();
+				passwordField.setText("");
+				onLoginHandler.onAuth(id, pw, signedInLabel);
+			}
 		});
 		
 		
@@ -155,15 +180,19 @@ public class HomePanel extends JPanel {
 		JPanel btnPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 16, 4));
 		btnPanel.setOpaque(false);
 		
-		StyleButton startBtn = StyleButton.success("Start Game");
+		startBtn = StyleButton.success("Start Game");
 		BoardThemeHelper.styleActionButton(startBtn, BoardThemeHelper.ACCENT_GREEN, Color.WHITE);
 		startBtn.setPreferredSize(new Dimension(210, 46));
-		startBtn.addActionListener(e -> onStartGame.run());
+		startBtn.addActionListener(e -> {
+			if (onStartGameHandler != null) onStartGameHandler.run();
+		});
 		
-		StyleButton historyBtn = StyleButton.success("Match History");
+		historyBtn = StyleButton.success("Match History");
 		BoardThemeHelper.styleActionButton(historyBtn, BoardThemeHelper.ACCENT_BLUE, Color.WHITE);
 		historyBtn.setPreferredSize(new Dimension(200, 46));
-		historyBtn.addActionListener(e -> onShowHistory.run());
+		historyBtn.addActionListener(e -> {
+			if (onShowHistoryHandler != null) onShowHistoryHandler.run();
+		});
 		
 		btnPanel.add(startBtn);
 		btnPanel.add(historyBtn);
@@ -190,6 +219,17 @@ public class HomePanel extends JPanel {
 	public boolean isBotModeSelected() {
 		return pveModeRadio.isSelected();
 	}
+	
+	public String getEnteredId() { return idField.getText().trim(); }
+	public String getEnteredPassword() { return new String(passwordField.getPassword()); }
+	public void setStatusText(String text, Color color) {
+		signedInLabel.setText(text);
+		signedInLabel.setForeground(color);
+	}
+	public JButton getLoginButton() { return loginBtn; }
+	public JButton getRegisterButton() { return signupBtn; }
+	public JButton getStartButton() { return startBtn; }
+	public JButton getHistoryButton() { return historyBtn; }
 	
 	private void loadBackground() {
 		try {

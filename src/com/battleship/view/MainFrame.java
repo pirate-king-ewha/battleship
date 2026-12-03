@@ -1,5 +1,12 @@
 package com.battleship.view;
 
+import battleShip_Network.GameClient;
+import battleShip_DTOs.Message;
+import battleShip_Enums.MessageType;
+import battleShip_Network.NetworkListener;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
 import battleShip_DTOs.DiceResult;
 import battleShip_Enums.GameMode;
 import battleShip.Coordinate;
@@ -101,6 +108,47 @@ public class MainFrame extends JFrame {
     private long battleStartTimeMs = 0L;
     private Timer botTurnTimer;
     
+    // PVP 멀티플레이 네트워크 상태 관리 필드 |Поля состояния сетевой игры для PVP-режима
+    private GameClient networkClient;
+    private final ExecutorService networkExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "battleship-ui-net-sender");
+        t.setDaemon(true);
+        return t;
+    });
+    private String networkPlayerId;
+    private String networkGameId;
+    private String networkTurnPlayerId;
+    private GameState networkGameState = GameState.WAITING;
+    private boolean networkRegistered = false;
+    private boolean networkReady = false;
+    private boolean placementPending = false;
+    private boolean attackPending = false;
+    private boolean disconnectHandled = false;
+    private String displayedGameOverId = null;
+    private int networkSessionToken = 0;
+
+    //서버 응답(PLACEMENT_RESULT) 대기 중 임시로 저장하는 배치/이동 요청 정보
+    //Временное хранилище параметров расстановки/перемещения до получения ответа сервера
+    private static class PendingPlacement {
+        final boolean isMove;
+        final String shipId;
+        final ShipType type;
+        final int row;
+        final int col;
+        final Direction direction;
+
+        PendingPlacement(boolean isMove, String shipId, ShipType type, int row, int col, Direction direction) {
+            this.isMove = isMove;
+            this.shipId = shipId;
+            this.type = type;
+            this.row = row;
+            this.col = col;
+            this.direction = direction;
+        }
+    }
+    private PendingPlacement pendingPlacement = null;
+    
+    
     // Colors of states
     private final Color COLOR_SEA = new Color(235, 245, 251);
     private final Color COLOR_SHIP = new Color(44, 62, 80);
@@ -182,19 +230,161 @@ public class MainFrame extends JFrame {
         myFleetTitleLabel.setText("MY FLEET (" + playerNickname + ")");
         enemyOceanTitleLabel.setText(isBotMode ? "ENEMY OCEAN (Computer AI)" : "ENEMY OCEAN (LAN Opponent)");
         
-        if (!isBotMode) {
-            JOptionPane.showMessageDialog(
-                    this,
-                    "test ship placement",
-                    "Multiplayer Mode Info",
-                    JOptionPane.INFORMATION_MESSAGE
-            );
+        if (isBotMode) {
+        	closeNetworkSession(true);
+            resetForRematch();
+            rootCardLayout.show(rootContainer, "GAME");
+            return;
         }
         
-        resetForRematch();
-        rootCardLayout.show(rootContainer, "GAME");
+        //PVP 모드: 서버 IP 및 Port 입력 다이얼로그 표시 | PVP-режим: диалог ввода IP и порта сервера
+        JTextField hostField = new JTextField("127.0.0.1", 15);
+        JTextField portField = new JTextField("5000", 6);
+        JPanel connPanel = new JPanel(new GridLayout(2, 2, 8, 8));
+        connPanel.add(new JLabel("Server IP:"));
+        connPanel.add(hostField);
+        connPanel.add(new JLabel("Server Port:"));
+        connPanel.add(portField);
+        
+        int option = JOptionPane.showConfirmDialog(
+                this,
+                connPanel,
+                "Connect to PVP Server",
+                JOptionPane.OK_CANCEL_OPTION,
+                JOptionPane.PLAIN_MESSAGE
+        );
+        if (option != JOptionPane.OK_OPTION) {
+            return;
+        }
+        
+        String host = hostField.getText().trim();
+        int port;
+        try {
+            port = Integer.parseInt(portField.getText().trim());
+            if (host.isEmpty() || port < 1 || port > 65535) throw new NumberFormatException();
+        } catch (NumberFormatException ex) {
+            JOptionPane.showMessageDialog(this, "올바른 IP와 Port 번호(1~65535)를 입력하세요.", "Invalid Address", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+        
+        connectToPvpServer(host, port);
     }
     
+    private void connectToPvpServer(String host, int port) {
+    	closeNetworkSession(true);
+        resetNetworkGameView();
+        rootCardLayout.show(rootContainer, "GAME");
+        topStatusLabel.setText("Connecting to " + host + ":" + port + "...");
+        topStatusLabel.setForeground(BoardThemeHelper.TEXT_NAVY);
+        
+        final int sessionToken = ++networkSessionToken;
+        GameClient client = new GameClient(new NetworkListener() {
+            @Override
+            public void onMessageReceived(Message message) {
+                SwingUtilities.invokeLater(() -> {
+                    if (sessionToken != networkSessionToken) return;
+                    handleNetworkMessage(message);
+                });
+            }
+
+            @Override
+            public void onDisconnected() {
+                SwingUtilities.invokeLater(() -> {
+                    if (sessionToken != networkSessionToken) return;
+                    handleNetworkDisconnected();
+                });
+            }
+        });
+        networkClient = client;
+        
+        networkExecutor.execute(() -> {
+            try {
+                client.connect(host, port);
+            } catch (Exception ex) {
+                SwingUtilities.invokeLater(() -> {
+                    if (sessionToken != networkSessionToken) return;
+                    JOptionPane.showMessageDialog(
+                            MainFrame.this,
+                            "서버 연결 실패: " + ex.getMessage(),
+                            "Connection Error",
+                            JOptionPane.ERROR_MESSAGE
+                    );
+                    closeNetworkSession(true);
+                    rootCardLayout.show(rootContainer, "HOME");
+                });
+            }
+        });
+    }
+    
+    private void closeNetworkSession(boolean intentional) {
+    	if (intentional) {
+            disconnectHandled = true;
+            networkSessionToken++;
+        }
+    	GameClient oldClient = networkClient;
+        networkClient = null;
+        networkRegistered = false;
+        networkReady = false;
+        placementPending = false;
+        attackPending = false;
+        pendingPlacement = null;
+        networkPlayerId = null;
+        networkGameId = null;
+        networkTurnPlayerId = null;
+        networkGameState = GameState.WAITING;
+        
+        if (oldClient != null) {
+            networkExecutor.execute(() -> {
+                try {
+                    oldClient.disconnect();
+                } catch (Exception ignored) {
+                }
+            });
+        }
+    }
+    
+    private void resetNetworkGameView() {
+    	if (botTurnTimer != null && botTurnTimer.isRunning()) {
+            botTurnTimer.stop();
+        }
+    	placedShips.clear();
+        totalShots = 0;
+        hitShots = 0;
+        myRemainingShips = 10;
+        enemyRemainingShips = 10;
+        battleStartTimeMs = 0L;
+        networkReady = false;
+        placementPending = false;
+        attackPending = false;
+        pendingPlacement = null;
+        networkTurnPlayerId = null;
+        displayedGameOverId = null;
+        
+        for (int r = 0; r < 10; r++) {
+            for (int c = 0; c < 10; c++) {
+                cellShipId[r][c] = null;
+                if (playerBoard[r][c] != null) {
+                    playerBoard[r][c].setIcon(null);
+                    playerBoard[r][c].setBackground(COLOR_SEA);
+                    playerBoard[r][c].setText("");
+                }
+                if (enemyBoard[r][c] != null) {
+                    enemyBoard[r][c].setIcon(null);
+                    enemyBoard[r][c].setDisabledIcon(null);
+                    enemyBoard[r][c].setBackground(COLOR_SEA);
+                    enemyBoard[r][c].setText("");
+                    enemyBoard[r][c].setEnabled(true);
+                }
+            }
+        }
+        palettePanel.resetPalette();
+        switchSouthPanel("PLACING");
+        if (openStickerBtn != null) {
+            openStickerBtn.setVisible(false);
+        }
+        updateTurnBorders();
+        refreshPlayerBoard();
+    }
     
     private JPanel createGameScreenPanel() {    
     	JPanel gamePanel = new OceanBackgroundPanel(new BorderLayout(12, 12), 0);
@@ -260,7 +450,7 @@ public class MainFrame extends JFrame {
         BoardThemeHelper.attachPlacementHover(
                 playerBoard,
                 cellShipId,
-                () -> gameManager != null && gameManager.getGameState() == GameState.PLACING,
+                this::canPlaceShips,
                 () -> palettePanel.getSelectedShipType(),
                 () -> palettePanel.getCurrentDirection()
         );
@@ -303,13 +493,36 @@ public class MainFrame extends JFrame {
         southContainer.setBorder(BorderFactory.createEmptyBorder(0, 18, 12, 18));
         
         palettePanel = new ShipPalettePanel(
-        		//add: auto place
-        		() -> autoPlacePlayerFleet(), //Auto_place
-                () -> { // Reset
-                	initGameSession();
-                    refreshPlayerBoard();
+        		// Auto_place
+                () -> {
+                    if (!canPlaceShips()) return;
+                    if (isBotMode) {
+                        autoPlacePlayerFleet();
+                    } else {
+                        palettePanel.setStatus("PVP mode: place ships manually on the grid.", new Color(211, 84, 0));
+                    }
+                }, 
+                // Reset
+                () -> {
+                    if (isBotMode) {
+                        initGameSession();
+                        palettePanel.resetPalette();
+                        refreshPlayerBoard();
+                    } else {
+                        palettePanel.setStatus("Reset is not available in PVP mode.", new Color(211, 84, 0));
+                    }
                 },
                 () -> { // Ready
+                	if (!isBotMode) {
+                        if (!canPlaceShips()) return;
+                        if (placedShips.size() < 10) {
+                            palettePanel.setStatus("Error: Place all 10 ships before Ready!", Color.RED);
+                            return;
+                        }
+                        sendNetworkRequest(() -> networkClient.setReady(), "Failed to send Ready");
+                        return;
+                    }
+                	
                 	boolean readyOk = gameManager.setPlayerReady(localPlayer.getId());
                     if (readyOk) {
                         // Setup opponent fleet automatically for local testing until Socket is connected
@@ -339,9 +552,9 @@ public class MainFrame extends JFrame {
                         	} else {
                         		topStatusLabel.setText("BATTLE STARTED! Opponent won the dice roll - Enemy's turn...");
                         		topStatusLabel.setForeground(new Color(211, 84, 0));
-                        		if (isBotMode) {
-                        			startBotTurnWithTimer();
-                        		}
+                        		
+                        		startBotTurnWithTimer();
+                        		
                         	}
                         });
                     } else {
@@ -394,7 +607,11 @@ public class MainFrame extends JFrame {
             
             itemBtn.addActionListener(e -> {
                 stickerPopupMenu.setVisible(false);
-                showStickerBubble(true, type);
+                if (isBotMode) {
+                    showStickerBubble(true, type);
+                } else if (networkClient != null && networkClient.isConnected() && networkGameState == GameState.PLAYING) {
+                    sendNetworkRequest(() -> networkClient.sendEmoji(type.name()), "Emoji failed");
+                }
             });
             grid.add(itemBtn);
         }
@@ -459,19 +676,50 @@ public class MainFrame extends JFrame {
     }
     
     private void updateTurnBorders() {
-    	if (gameManager == null || gameManager.getGameState() != GameState.PLAYING) {
+    	if (isBotMode) {
+    		if (gameManager == null || gameManager.getGameState() != GameState.PLAYING) {
+                leftBoardWrapper.setBorder(INACTIVE_TURN_BORDER);
+                rightBoardWrapper.setBorder(INACTIVE_TURN_BORDER);
+                return;
+            }
+    		boolean isMyTurn = localPlayer != null && localPlayer.getId().equals(gameManager.getCurrentTurnPlayerId());
+            if (isMyTurn) {
+                rightBoardWrapper.setBorder(ACTIVE_TURN_BORDER);
+                leftBoardWrapper.setBorder(INACTIVE_TURN_BORDER);
+            } else {
+                leftBoardWrapper.setBorder(ACTIVE_TURN_BORDER);
+                rightBoardWrapper.setBorder(INACTIVE_TURN_BORDER);
+            }
+            return;
+    	}
+    	
+    	if (networkGameState != GameState.PLAYING || networkPlayerId == null || networkTurnPlayerId == null) {
             leftBoardWrapper.setBorder(INACTIVE_TURN_BORDER);
             rightBoardWrapper.setBorder(INACTIVE_TURN_BORDER);
             return;
         }
-    	boolean isMyTurn = localPlayer.getId().equals(gameManager.getCurrentTurnPlayerId());
+    	boolean isMyTurn = networkPlayerId.equals(networkTurnPlayerId);
         if (isMyTurn) {
             rightBoardWrapper.setBorder(ACTIVE_TURN_BORDER);
             leftBoardWrapper.setBorder(INACTIVE_TURN_BORDER);
         } else {
-        	rightBoardWrapper.setBorder(INACTIVE_TURN_BORDER);
             leftBoardWrapper.setBorder(ACTIVE_TURN_BORDER);
+            rightBoardWrapper.setBorder(INACTIVE_TURN_BORDER);
         }
+    }
+    
+    // 현재 상태에서 함선 배치/이동/회전이 가능한지 PVE/PVP 공통으로 검사
+    //Единая проверка для PVE и PVP: разрешена ли сейчас расстановка, поворот или перемещение кораблей
+    private boolean canPlaceShips() {
+        if (isBotMode) {
+            return gameManager != null && gameManager.getGameState() == GameState.PLACING;
+        }
+        return networkRegistered
+                && networkClient != null
+                && networkClient.isConnected()
+                && networkGameState == GameState.PLACING
+                && !networkReady
+                && !placementPending;
     }
     
     private void switchSouthPanel(String cardName) {
@@ -542,7 +790,7 @@ public class MainFrame extends JFrame {
                 btn.addMouseListener(new MouseAdapter() {
                 	@Override
                 	public void mousePressed(MouseEvent e) {
-                        if (gameManager.getGameState() != GameState.PLACING) return;
+                		if (!canPlaceShips()) return;
                         String existingShipId = cellShipId[row][col];
                         if (existingShipId != null) {
                             draggedShip = placedShips.get(existingShipId);
@@ -553,7 +801,7 @@ public class MainFrame extends JFrame {
                 	
                 	@Override
                 	public void mouseReleased(MouseEvent e) {
-                		if (gameManager.getGameState() != GameState.PLACING) return;
+                		if (!canPlaceShips()) return;
                 		
                 		// Determine which cell the mouse was released over
                 		Point releasePoint = SwingUtilities.convertPoint(btn, e.getPoint(), panel);
@@ -608,10 +856,47 @@ public class MainFrame extends JFrame {
         }
     }
     
+    @FunctionalInterface
+    private interface NetworkAction {
+        void run() throws Exception;
+    }
+    
+    private void sendNetworkRequest(NetworkAction action, String errorPrefix) {
+        GameClient client = networkClient;
+        int token = networkSessionToken;
+        if (client == null || !client.isConnected()) {
+            JOptionPane.showMessageDialog(this, "서버와 연결되어 있지 않습니다.", "Disconnected", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        networkExecutor.execute(() -> {
+            try {
+                action.run();
+            } catch (Exception ex) {
+                SwingUtilities.invokeLater(() -> {
+                    if (token != networkSessionToken) return;
+                    placementPending = false;
+                    attackPending = false;
+                    pendingPlacement = null;
+                    palettePanel.setStatus(errorPrefix + ": " + ex.getMessage(), Color.RED);
+                });
+            }
+        });
+    }
+
+    
     private void tryPlaceNewShip(int row, int col) {
+    	if (!canPlaceShips()) return;
     	ShipType type = palettePanel.getSelectedShipType();
     	Direction dir = palettePanel.getCurrentDirection();
         if (type == null) return;
+        
+        if (!isBotMode) {
+            pendingPlacement = new PendingPlacement(false, null, type, row, col, dir);
+            placementPending = true;
+            palettePanel.setStatus("Placing " + type.name() + "...", BoardThemeHelper.TEXT_NAVY);
+            sendNetworkRequest(() -> networkClient.placeShip(type, row, col, dir), "Place failed");
+            return;
+        }
         
         PlacementResult res = gameManager.placeShip(localPlayer.getId(), type, new Coordinate(row, col), dir);
         if (res.isSuccess()) {
@@ -627,7 +912,17 @@ public class MainFrame extends JFrame {
     }
     
     private void rotateExistingShip(PlacedShipInfo ship) {
+    	if (!canPlaceShips()) return;
     	Direction newDir = (ship.direction == Direction.HORIZONTAL) ? Direction.VERTICAL : Direction.HORIZONTAL;
+    	
+    	if (!isBotMode) {
+            pendingPlacement = new PendingPlacement(true, ship.shipId, ship.type, ship.startRow, ship.startCol, newDir);
+            placementPending = true;
+            palettePanel.setStatus("Rotating " + ship.type.name() + "...", BoardThemeHelper.TEXT_NAVY);
+            sendNetworkRequest(() -> networkClient.moveShip(ship.shipId, ship.startRow, ship.startCol, newDir), "Rotate failed");
+            return;
+        }
+    	
         PlacementResult res = gameManager.moveShip(
                 localPlayer.getId(),
                 ship.shipId,
@@ -645,6 +940,16 @@ public class MainFrame extends JFrame {
     }
     
     private void moveExistingShip(PlacedShipInfo ship, int newRow, int newCol) {
+    	if (!canPlaceShips()) return;
+    	
+    	if (!isBotMode) {
+            pendingPlacement = new PendingPlacement(true, ship.shipId, ship.type, newRow, newCol, ship.direction);
+            placementPending = true;
+            palettePanel.setStatus("Moving " + ship.type.name() + "...", BoardThemeHelper.TEXT_NAVY);
+            sendNetworkRequest(() -> networkClient.moveShip(ship.shipId, newRow, newCol, ship.direction), "Move failed");
+            return;
+        }
+    	
     	PlacementResult res = gameManager.moveShip(
                 localPlayer.getId(),
                 ship.shipId,
@@ -712,6 +1017,18 @@ public class MainFrame extends JFrame {
     
     
     private void handleAttack(int row, int col) {
+    	if (!isBotMode) {
+    		if (networkGameState != GameState.PLAYING || networkClient == null || !networkClient.isConnected()) return;
+            if (networkPlayerId == null || !networkPlayerId.equals(networkTurnPlayerId)) {
+                topStatusLabel.setText("Wait! It is opponent's turn.");
+                return;
+            }
+            if (attackPending) return;
+
+            attackPending = true;
+            sendNetworkRequest(() -> networkClient.attack(row, col), "Attack failed");
+            return;
+    	}
     	if (gameManager.getGameState() != GameState.PLAYING) return;
         if (!localPlayer.getId().equals(gameManager.getCurrentTurnPlayerId())) {
             topStatusLabel.setText("Wait! It is opponent's turn.");
@@ -764,6 +1081,20 @@ public class MainFrame extends JFrame {
     }
     
     private void handleSurrender() {
+    	if (!isBotMode) {
+    		if (networkGameState != GameState.PLAYING || networkClient == null || !networkClient.isConnected()) return;
+            int confirm = JOptionPane.showConfirmDialog(
+                    this,
+                    "Are you sure you want to surrender?",
+                    "Confirm Surrender",
+                    JOptionPane.YES_NO_OPTION
+            );
+            if (confirm == JOptionPane.YES_OPTION) {
+                sendNetworkRequest(() -> networkClient.surrender(), "Surrender failed");
+            }
+            return;
+    	}
+    	
         if (gameManager.getGameState() != GameState.PLAYING) return;
         int confirm = JOptionPane.showConfirmDialog(
                 this,
@@ -784,8 +1115,13 @@ public class MainFrame extends JFrame {
     }
     
     private void showGameOverDialog(boolean isVictory, String reason) {
+        long localDuration = (battleStartTimeMs == 0L) ? 0L : (System.currentTimeMillis() - battleStartTimeMs) / 1000L;
+        showGameOverDialog(isVictory, reason, localDuration);
+    }
+    
+    private void showGameOverDialog(boolean isVictory, String reason, long durationSec) {
         if (isBotMode) {
-            GameResult result = gameManager.finishGame(isVictory ? localPlayer.getId() : opponentPlayer.getId());
+        	GameResult result = gameManager.finishGame(isVictory ? localPlayer.getId() : opponentPlayer.getId());
             if (result != null) {
                 while (databaseTask(() -> {
                     results.saveBotMatch(result, accountId, localPlayer.getId());
@@ -796,7 +1132,6 @@ public class MainFrame extends JFrame {
                 }
             }
         }
-    	long durationSec = (battleStartTimeMs == 0L) ? 0 : (System.currentTimeMillis() - battleStartTimeMs) / 1000;
         double accuracy = (totalShots == 0) ? 0.0 : (hitShots * 100.0 / totalShots);
 
         String title = isVictory ? "VICTORY!" : "DEFEAT";
@@ -829,12 +1164,23 @@ public class MainFrame extends JFrame {
         );
         
         if (choice == 0) {
-            resetForRematch();
+        	if (isBotMode) {
+                resetForRematch();
+            } else {
+                topStatusLabel.setText("Rematch requested! Waiting for opponent...");
+                topStatusLabel.setForeground(BoardThemeHelper.TEXT_NAVY);
+                sendNetworkRequest(() -> networkClient.requestRematch(), "Rematch request failed");
+            }
         } else if (choice == 1) {
+        	if (!isBotMode) {
+                closeNetworkSession(true);
+            }
             showMatchHistoryDialog();
-        //After closing match history, return to the main screen to avoid being left on a dead field
             rootCardLayout.show(rootContainer, "HOME");
         } else {
+        	if (!isBotMode) {
+                closeNetworkSession(true);
+            }
             rootCardLayout.show(rootContainer, "HOME");
         }
     }
@@ -1014,4 +1360,406 @@ public class MainFrame extends JFrame {
 		panel.setOpaque(false);
 		return panel;
 	}
+	
+	
+	//PVP 네트워크 메시지 수신 및 연결 종료 처리 영역
+    //Обработка входящих сетевых сообщений и разрыва соединения в PVP-режиме
+	private void handleNetworkMessage(Message message) {
+		if (message == null || message.getType() == null) return;
+		
+		try {
+			switch (message.getType()) {
+				case CONNECT_RESULT: {
+					boolean success = Boolean.parseBoolean(message.get("success"));
+					if (success) {
+						disconnectHandled = false;
+						topStatusLabel.setText("Connected! Registering player...");
+						sendNetworkRequest(() -> networkClient.registerPlayer(), "Registration failed");
+					} else {
+						String msg = message.get("message");
+						JOptionPane.showMessageDialog(this, msg != null ? msg : "연결에 실패했습니다.", "Connection Failed", JOptionPane.ERROR_MESSAGE);
+						closeNetworkSession(true);
+						rootCardLayout.show(rootContainer, "HOME");
+					}
+					break;
+				}
+				
+				case REGISTER_RESULT: {
+					boolean success = Boolean.parseBoolean(message.get("success"));
+                    if (success) {
+                        networkPlayerId = message.get("playerId");
+                        networkGameId = message.get("gameId");
+                        networkRegistered = true;
+                        topStatusLabel.setText("Registered as " + networkPlayerId + ". Waiting for opponent...");
+                        palettePanel.setStatus("Waiting for opponent to join...", BoardThemeHelper.TEXT_NAVY);
+                    } else {
+                        String msg = message.get("message");
+                        JOptionPane.showMessageDialog(this, msg != null ? msg : "플레이어 등록 실패", "Registration Failed", JOptionPane.ERROR_MESSAGE);
+                        closeNetworkSession(true);
+                        rootCardLayout.show(rootContainer, "HOME");
+                    }
+                    break;
+				}
+				
+				case GAME_STATE: {
+					String gameId = message.get("gameId");
+                    if (networkGameId != null && gameId != null && !networkGameId.equals(gameId)) return;
+
+                    String stateStr = message.get("gameState");
+                    if (stateStr != null) {
+                        try {
+                            networkGameState = GameState.valueOf(stateStr);
+                        } catch (IllegalArgumentException ignored) {
+                        }
+                    }
+                    
+                    String turnId = message.get("currentTurnPlayerId");
+                    if (turnId != null) {
+                        networkTurnPlayerId = turnId;
+                    }
+                    attackPending = false;
+                    
+                    if (networkGameState == GameState.WAITING) {
+                        topStatusLabel.setText("Waiting for opponent to connect...");
+                        palettePanel.setStatus("Waiting for opponent...", BoardThemeHelper.TEXT_NAVY);
+                    } else if (networkGameState == GameState.PLACING) {
+                        if (!networkReady) {
+                            topStatusLabel.setText("Phase: Ship Placement - Arrange your 10 ships!");
+                            palettePanel.setStatus("Place your 10 ships and click READY.", BoardThemeHelper.TEXT_NAVY);
+                        } else {
+                            topStatusLabel.setText("Ready! Waiting for opponent to finish placing ships...");
+                        }
+                    } else if (networkGameState == GameState.PLAYING) {
+                        updateTurnBorders();
+                    }
+                    break;
+				}
+				
+				case PLACEMENT_RESULT: {
+					boolean success = Boolean.parseBoolean(message.get("success"));
+                    PendingPlacement req = pendingPlacement;
+                    pendingPlacement = null;
+                    placementPending = false;
+                    
+                    if (!success || req == null) {
+                        String err = message.get("errorCode");
+                        palettePanel.setStatus("Placement failed: " + (err != null ? err : "INVALID"), Color.RED);
+                        return;
+                    }
+                    
+                    if (!req.isMove) {
+                        String newShipId = message.get("shipId");
+                        if (newShipId != null) {
+                            placedShips.put(newShipId, new PlacedShipInfo(newShipId, req.type, req.row, req.col, req.direction));
+                            palettePanel.decrementShipCount(req.type);
+                            palettePanel.setStatus("Placed " + req.type.name() + ". Click ship to rotate, drag to move.", new Color(44, 62, 80));
+                        }
+                    } else {
+                        PlacedShipInfo existing = placedShips.get(req.shipId);
+                        if (existing != null) {
+                            existing.startRow = req.row;
+                            existing.startCol = req.col;
+                            existing.direction = req.direction;
+                            palettePanel.setStatus("Updated " + existing.type.name(), new Color(44, 62, 80));
+                        }
+                    }
+                    
+                    rebuildCellMap();
+                    refreshPlayerBoard();
+                    break;
+				}
+				
+				case READY_RESULT: {
+					boolean success = Boolean.parseBoolean(message.get("success"));
+                    if (success) {
+                        networkReady = true;
+                        topStatusLabel.setText("Ready! Waiting for opponent...");
+                        palettePanel.setStatus("Fleet locked! Waiting for opponent...", new Color(39, 174, 96));
+                    } else {
+                        String msg = message.get("message");
+                        palettePanel.setStatus("Ready failed: " + (msg != null ? msg : "Not ready"), Color.RED);
+                    }
+                    break;
+				}
+				
+				case DICE_RESULT: {
+					String p1Id = message.get("player1Id");
+                    String p2Id = message.get("player2Id");
+                    int p1Roll = parseIntSafe(message.get("player1Roll"), 1);
+                    int p2Roll = parseIntSafe(message.get("player2Roll"), 1);
+                    String firstId = message.get("firstPlayerId");
+                    
+                    DiceResult dice = new DiceResult(p1Id, p2Id, p1Roll, p2Roll, firstId);
+                    boolean iGoFirst = networkPlayerId != null && networkPlayerId.equals(firstId);
+
+                    topStatusLabel.setText("Rolling dice for first turn...");
+                    topStatusLabel.setForeground(BoardThemeHelper.TEXT_NAVY);
+                    
+                    DiceRollOverlay.show(
+                    		this,
+                            playerNickname,
+                            "PVP Opponent",
+                            networkPlayerId,
+                            dice,
+                            () -> {
+                                if (networkGameState == GameState.PLAYING) {
+                                    if (iGoFirst) {
+                                        topStatusLabel.setText("BATTLE STARTED! You won the dice roll - Attack ENEMY OCEAN!");
+                                        topStatusLabel.setForeground(new Color(39, 174, 96));
+                                    } else {
+                                        topStatusLabel.setText("BATTLE STARTED! Opponent won the dice roll - Enemy's turn...");
+                                        topStatusLabel.setForeground(new Color(211, 84, 0));
+                                    }
+                                    updateTurnBorders();
+                                }
+                            }
+                    );
+                    break;
+				}
+				
+				case GAME_START: {
+					String gameId = message.get("gameId");
+                    if (gameId != null) networkGameId = gameId;
+                    networkGameState = GameState.PLAYING;
+                    networkTurnPlayerId = message.get("currentTurnPlayerId");
+                    battleStartTimeMs = System.currentTimeMillis();
+                    attackPending = false;
+
+                    updateBattleHud();
+                    updateTurnBorders();
+                    switchSouthPanel("BATTLE");
+                    openStickerBtn.setVisible(true);
+                    break;
+				}
+				
+				case BOARD_UPDATE: {
+					int size = parseIntSafe(message.get("boardSize"), 10);
+                    String ownStr = message.get("ownBoard");
+                    if (ownStr != null) {
+                        BoardView own = decodeBoard(ownStr, size);
+                        syncBoardFromView(playerBoard, own, true);
+                    }
+                    String enemyStr = message.get("opponentBoard");
+                    if (enemyStr != null) {
+                        BoardView enemy = decodeBoard(enemyStr, size);
+                        syncBoardFromView(enemyBoard, enemy, false);
+                    }
+                    break;
+				}
+				
+				case ATTACK_RESULT: {
+					attackPending = false;
+                    String statusStr = message.get("status");
+                    if (statusStr == null) return;
+
+                    AttackStatus status;
+                    try {
+                        status = AttackStatus.valueOf(statusStr);
+                    } catch (IllegalArgumentException ex) {
+                        return;
+                    }
+                    
+                    if (status == AttackStatus.INVALID) {
+                        String err = message.get("errorCode");
+                        topStatusLabel.setText("Invalid attack: " + (err != null ? err : "INVALID"));
+                        return;
+                    }
+                    
+                    String attackerId = message.get("attackerId");
+                    boolean myAttack = networkPlayerId != null && networkPlayerId.equals(attackerId);
+                    
+                    if (myAttack) {
+                        totalShots++;
+                        if (status == AttackStatus.HIT || status == AttackStatus.SUNK) {
+                            hitShots++;
+                            if (status == AttackStatus.SUNK) {
+                                enemyRemainingShips = Math.max(0, enemyRemainingShips - 1);
+                                topStatusLabel.setText("SUNK enemy ship! Shoot again!");
+                            } else {
+                                topStatusLabel.setText("HIT! Shoot again!");
+                            }
+                            topStatusLabel.setForeground(new Color(39, 174, 96));
+                        } else if (status == AttackStatus.MISS) {
+                            topStatusLabel.setText("MISS! Enemy's turn...");
+                            topStatusLabel.setForeground(new Color(211, 84, 0));
+                        }
+                    } else {
+                        if (status == AttackStatus.SUNK) {
+                            myRemainingShips = Math.max(0, myRemainingShips - 1);
+                            topStatusLabel.setText("Enemy SUNK your ship! Enemy shoots again...");
+                            topStatusLabel.setForeground(Color.RED);
+                        } else if (status == AttackStatus.HIT) {
+                            topStatusLabel.setText("Enemy HIT your ship! Enemy shoots again...");
+                            topStatusLabel.setForeground(new Color(211, 84, 0));
+                        } else if (status == AttackStatus.MISS) {
+                            topStatusLabel.setText("Enemy MISSED! Your Turn - Attack ENEMY OCEAN!");
+                            topStatusLabel.setForeground(new Color(39, 174, 96));
+                        }
+                    }
+                    updateBattleHud();
+                    break;
+				}
+				
+				case TURN_UPDATE: {
+					String turnId = message.get("currentTurnPlayerId");
+                    if (turnId != null) {
+                        networkTurnPlayerId = turnId;
+                        updateTurnBorders();
+                        boolean isMyTurn = networkPlayerId != null && networkPlayerId.equals(networkTurnPlayerId);
+                        if (isMyTurn) {
+                            topStatusLabel.setText("Your Turn - Attack ENEMY OCEAN!");
+                            topStatusLabel.setForeground(new Color(39, 174, 96));
+                        } else {
+                            topStatusLabel.setText("Opponent's Turn...");
+                            topStatusLabel.setForeground(new Color(211, 84, 0));
+                        }
+                    }
+                    break;
+				}
+				
+				case SURRENDER_RESULT: {
+					if (Boolean.parseBoolean(message.get("success"))) {
+                        topStatusLabel.setText("SURRENDERED! Match ended.");
+                        topStatusLabel.setForeground(Color.RED);
+                    }
+                    break;
+				}
+				
+				case GAME_OVER: {
+					String gameId = message.get("gameId");
+                    if (gameId != null && gameId.equals(displayedGameOverId)) return;
+                    displayedGameOverId = gameId;
+
+                    networkGameState = GameState.FINISHED;
+                    attackPending = false;
+                    updateTurnBorders();
+
+                    String winnerId = message.get("winnerId");
+                    boolean isVictory = networkPlayerId != null && networkPlayerId.equals(winnerId);
+                    long durationSec = parseLongSafe(message.get("durationSeconds"), 0L);
+
+                    topStatusLabel.setText(isVictory ? "VICTORY! You won the battle!" : "DEFEAT! Match ended.");
+                    topStatusLabel.setForeground(isVictory ? new Color(39, 174, 96) : Color.RED);
+                    
+                    showGameOverDialog(
+                            isVictory,
+                            isVictory ? "Opponent fleet defeated!" : "Your fleet was defeated!",
+                            durationSec
+                    );
+                    break;
+				}
+				
+				case REMATCH_RESULT: {
+					boolean success = Boolean.parseBoolean(message.get("success"));
+                    if (!success) {
+                        String msg = message.get("message");
+                        JOptionPane.showMessageDialog(this, msg != null ? msg : "재도전 요청 실패", "Rematch Failed", JOptionPane.WARNING_MESSAGE);
+                        return;
+                    }
+                    
+                    boolean started = Boolean.parseBoolean(message.get("started"));
+                    if (!started) {
+                        String reqPlayer = message.get("playerId");
+                        if (networkPlayerId != null && !networkPlayerId.equals(reqPlayer)) {
+                            topStatusLabel.setText("Opponent wants a rematch! Click Play Again to accept.");
+                        } else {
+                            topStatusLabel.setText("Rematch requested! Waiting for opponent...");
+                        }
+                    } else {
+                        String newGameId = message.get("gameId");
+                        if (newGameId != null) networkGameId = newGameId;
+                        resetNetworkGameView();
+                        networkGameState = GameState.PLACING;
+                        topStatusLabel.setText("Rematch started! Arrange your 10 ships!");
+                        topStatusLabel.setForeground(BoardThemeHelper.TEXT_NAVY);
+                    }
+                    break;
+				}
+				
+				case EMOJI: {
+					String gameId = message.get("gameId");
+                    if (networkGameState != GameState.PLAYING) return;
+                    if (networkGameId != null && gameId != null && !networkGameId.equals(gameId)) return;
+
+                    String emojiStr = message.get("emoji");
+                    String senderId = message.get("playerId");
+                    if (emojiStr == null || senderId == null) return;
+                    
+                    try {
+                        StickerHelper.StickerType type = StickerHelper.StickerType.valueOf(emojiStr);
+                        boolean isLocalPlayer = networkPlayerId != null && networkPlayerId.equals(senderId);
+                        showStickerBubble(isLocalPlayer, type);
+                    } catch (IllegalArgumentException ignored) {
+                    }
+                    break;
+				}
+				
+				case DISCONNECT: {
+					String msg = message.get("message");
+                    handleNetworkDisconnected(msg != null ? msg : "상대 플레이어의 연결이 종료되었습니다.");
+                    break;
+				}
+				
+				case ERROR: {
+					String msg = message.get("message");
+                    topStatusLabel.setText("Server Error: " + (msg != null ? msg : "Unknown error"));
+                    topStatusLabel.setForeground(Color.RED);
+                    break;
+				}
+				
+				default:
+                    break;
+			}
+		} catch (Exception ex) {
+			System.err.println("Error handling server message: " + ex.getMessage());
+		}
+	}
+	
+	private void handleNetworkDisconnected() {
+        handleNetworkDisconnected("서버와의 연결이 종료되었습니다.");
+    }
+	
+	private void handleNetworkDisconnected(String reasonMessage) {
+        if (disconnectHandled || isBotMode) return;
+        disconnectHandled = true;
+        closeNetworkSession(true);
+        JOptionPane.showMessageDialog(this, reasonMessage, "Disconnected", JOptionPane.WARNING_MESSAGE);
+        rootCardLayout.show(rootContainer, "HOME");
+    }
+	
+	private BoardView decodeBoard(String encoded, int size) {
+		if (size != 10 || encoded == null || encoded.length() != size * size) {
+            throw new IllegalArgumentException("Invalid board data");
+        }
+        int[][] cells = new int[size][size];
+        for (int r = 0; r < size; r++) {
+            for (int c = 0; c < size; c++) {
+                int state = encoded.charAt(r * size + c) - '0';
+                if (state < 0 || state > 5) {
+                    throw new IllegalArgumentException("Invalid cell state");
+                }
+                cells[r][c] = state;
+            }
+        }
+        return new BoardView(cells);
+	}
+	
+	private int parseIntSafe(String val, int fallback) {
+        if (val == null) return fallback;
+        try {
+            return Integer.parseInt(val.trim());
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+	
+	private long parseLongSafe(String val, long fallback) {
+        if (val == null) return fallback;
+        try {
+            return Long.parseLong(val.trim());
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
 }
