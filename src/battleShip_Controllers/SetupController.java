@@ -59,6 +59,25 @@ public class SetupController {
     public void initializeGame() {
         context.reset();
     }
+    
+    /**
+     * 게임 시작 전 현재 경기를 취소한다.
+     * Cancels the current game before the battle starts.
+     *
+     * @return 취소 성공 여부 / Whether cancellation succeeded
+     */
+    public boolean cancelGame() {
+
+        // 함선 배치 단계에서만 허용 / Allow only during placement
+        if (context.gameState != GameState.PLACING) {
+            return false;
+        }
+
+        // 기존 세션 초기화 기능 재사용 / Reuse session reset
+        initializeGame();
+
+        return true;
+    }
 
     // ===== 준비 및 시작 / Readiness and Start =====
 
