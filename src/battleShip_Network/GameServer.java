@@ -8,6 +8,8 @@ import java.util.List;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.HashSet;
+import java.util.Set;
 
 import battleShip.GameManager;
 import battleShip.Player;
@@ -25,6 +27,8 @@ import battleShip_DTOs.AttackResult;
 import battleShip_DTOs.GameResult;
 import battleShip_DTOs.BoardView;
 import battleShip_Enums.AttackStatus;
+
+import battleShip_DTOs.DiceResult;
 
 /**
  * 배틀쉽 게임의 서버를 관리하는 클래스이다.
@@ -51,6 +55,9 @@ public class GameServer {
 
     /** 기존 경기의 연결 종료 처리 여부 */
     private boolean resetPending = false;
+    
+    /** 재도전에 동의한 클라이언트 목록 */
+    private final Set<ClientHandler> rematchRequests = new HashSet<>();
     
 
     /**
@@ -96,7 +103,11 @@ public class GameServer {
 
     /**
      * 연결이 종료된 클라이언트를 목록에서 제거한다.
-     * 등록된 플레이어의 연결이 종료되면 현재 세션을 정리한다.
+     *
+     * 등록된 플레이어의 연결이 종료되면 상대방에게
+     * 연결 종료 정보를 전달하고 현재 세션을 정리한다.
+     *
+     * 모든 연결이 종료되면 새로운 경기를 준비한다.
      *
      * @param client 연결이 종료된 클라이언트
      */
@@ -105,24 +116,58 @@ public class GameServer {
 
         clients.remove(client);
 
+        // 기존 재도전 요청 제거
+        rematchRequests.remove(client);
+
         Player removed = players.remove(client);
 
-        if (removed != null) {
+        // 등록된 플레이어가 연결을 종료한 경우
+        if (removed != null && !resetPending) {
 
             resetPending = true;
 
-            // 남아 있는 클라이언트의 연결도 종료
+            // 기존 경기의 상태 확인
+            GameState previousState =
+                    gameManager.getGameState();
+
+            Message message =
+                    new Message(MessageType.DISCONNECT);
+
+            message.put("gameId",
+                    gameManager.getGameId());
+
+            message.put("playerId",
+                    removed.getId());
+
+            message.put("reason",
+                    "OPPONENT_DISCONNECTED");
+
+            message.put("gameState",
+                    previousState.name());
+
+            message.put("message",
+                    "상대 플레이어의 연결이 종료되었습니다.");
+
+            // 상대방에게 연결 종료 사실 전달
+            broadcast(message);
+
+            // 기존 경기의 연결 정리
             for (ClientHandler other : clients) {
                 other.close();
             }
+
+            System.out.println("플레이어 연결 종료: "
+                    + removed.getId());
         }
 
-        // 모든 연결 종료 후 새로운 경기 준비
+        // 모든 연결이 종료되면 게임 초기화
         if (clients.isEmpty() && resetPending) {
 
             gameManager.initializeGame();
 
             players.clear();
+            rematchRequests.clear();
+
             resetPending = false;
 
             System.out.println("게임 상태 초기화 완료");
@@ -133,7 +178,6 @@ public class GameServer {
         System.out.println("현재 접속 인원: "
                 + clients.size());
     }
-    
 
     /**
      * 현재 서버에 연결된 클라이언트 수를 반환한다.
@@ -269,8 +313,7 @@ public class GameServer {
     public synchronized void setPlayerReady(
             ClientHandler client) throws IOException {
 
-        Message response =
-                new Message(MessageType.READY_RESULT);
+        Message response = new Message(MessageType.READY_RESULT);
 
         Player player = players.get(client);
 
@@ -285,8 +328,7 @@ public class GameServer {
 
         String playerId = player.getId();
 
-        boolean success =
-                gameManager.setPlayerReady(playerId);
+        boolean success = gameManager.setPlayerReady(playerId);
 
         response.put("playerId", playerId);
         response.put("success", String.valueOf(success));
@@ -307,23 +349,24 @@ public class GameServer {
 
         client.sendMessage(response);
 
-        if (gameManager.getGameState()
-                == GameState.PLAYING) {
+        if (gameManager.getGameState() == GameState.PLAYING) {
 
-            Message start =
-                    new Message(MessageType.GAME_START);
+            broadcastDiceResult();
+
+            Message start = new Message(MessageType.GAME_START);
 
             start.put("gameId", gameManager.getGameId());
 
-            start.put("currentTurnPlayerId",
-                    gameManager.getCurrentTurnPlayerId());
+            start.put("currentTurnPlayerId", gameManager.getCurrentTurnPlayerId());
 
             broadcast(start);
+
+            // 전투 시작 시 초기 보드 상태 동기화
+            sendBoardUpdates();
         }
 
         broadcastGameState();
-        
-        
+               
     }
     
        
@@ -736,5 +779,312 @@ public class GameServer {
         }
 
         return builder.toString();
+    }
+    
+    
+    /**
+     * 서버에서 결정된 주사위 결과와 선공 플레이어 정보를
+     * 등록된 모든 플레이어에게 전달한다.
+     *
+     * 기존 Main Logic의 DiceResult를 활용하며,
+     * 서버에서 별도로 주사위를 굴리지 않는다.
+     */
+    private void broadcastDiceResult() {
+
+        DiceResult result = gameManager.getDiceResult();
+
+        if (result == null) {
+            return;
+        }
+
+        Message message =
+                new Message(MessageType.DICE_RESULT);
+
+        message.put("gameId", gameManager.getGameId());
+
+        message.put("player1Id",
+                result.getPlayer1Id());
+
+        message.put("player2Id",
+                result.getPlayer2Id());
+
+        message.put("player1Roll",
+                String.valueOf(result.getPlayer1Roll()));
+
+        message.put("player2Roll",
+                String.valueOf(result.getPlayer2Roll()));
+
+        message.put("firstPlayerId",
+                result.getFirstPlayerId());
+
+        broadcast(message);
+    }
+    
+    
+    /**
+     * 클라이언트의 항복 요청을 처리한다.
+     *
+     * 기존 GameManager의 항복 처리 기능을 활용하여
+     * 승자와 패자를 결정하고 경기 종료 결과를 동기화한다.
+     *
+     * @param client 항복을 요청한 클라이언트
+     * @throws IOException 결과 전송 중 오류 발생 시
+     */
+    public synchronized void surrender(
+            ClientHandler client) throws IOException {
+
+        Player player = players.get(client);
+
+        Message response =
+                new Message(MessageType.SURRENDER_RESULT);
+
+        // 플레이어 등록 및 게임 진행 상태 확인
+        if (player == null || resetPending
+                || gameManager.getGameState()
+                        != GameState.PLAYING) {
+
+            response.put("success", "false");
+            response.put("message",
+                    "현재 항복할 수 없는 상태입니다.");
+
+            client.sendMessage(response);
+            return;
+        }
+
+        // 기존 Main Logic을 이용하여 항복 처리
+        GameResult result =
+                gameManager.surrender(player.getId());
+
+        if (result == null) {
+
+            response.put("success", "false");
+            response.put("message", "항복 처리 실패");
+
+            client.sendMessage(response);
+            return;
+        }
+
+        // 항복 요청 처리 결과 전송
+        response.put("success", "true");
+        response.put("gameId", result.getGameId());
+        response.put("playerId", player.getId());
+        response.put("winnerId", result.getWinnerId());
+        response.put("loserId", result.getLoserId());
+        response.put("message", "항복 처리 완료");
+
+        try {
+            client.sendMessage(response);
+        } catch (IOException e) {
+            client.close();
+        }
+
+        // 경기 종료 후 양쪽 보드 상태 갱신
+        sendBoardUpdates();
+
+        // 양쪽 플레이어에게 경기 종료 결과 전달
+        broadcastGameOver(result.getWinnerId());
+
+        // 최종 게임 상태 동기화
+        broadcastGameState();
+
+        System.out.println("플레이어 항복: "
+                + player.getId());
+
+        System.out.println("승리 플레이어: "
+                + result.getWinnerId());
+    }
+    
+    /**
+     * 클라이언트의 재도전 요청을 처리한다.
+     *
+     * 경기가 종료된 상태에서만 재도전을 요청할 수 있으며,
+     * 두 플레이어가 모두 동의한 경우 새로운 경기를 시작한다.
+     *
+     * @param client 재도전을 요청한 클라이언트
+     * @throws IOException 결과 전송 중 오류 발생 시
+     */
+    public synchronized void requestRematch(
+            ClientHandler client) throws IOException {
+
+        Player player = players.get(client);
+
+        Message response =
+                new Message(MessageType.REMATCH_RESULT);
+
+        // 재도전 요청 가능 여부 확인
+        if (player == null || resetPending
+                || players.size() != 2
+                || gameManager.getGameState()
+                        != GameState.FINISHED) {
+
+            response.put("success", "false");
+            response.put("message",
+                    "현재 재도전할 수 없는 상태입니다.");
+
+            client.sendMessage(response);
+            return;
+        }
+
+        // 재도전 동의 등록
+        rematchRequests.add(client);
+
+        System.out.println("재도전 요청: "
+                + player.getId());
+
+        // 두 플레이어가 모두 동의했는지 확인
+        if (rematchRequests.size() == 2) {
+
+            resetForRematch();
+
+        } else {
+
+            response.put("success", "true");
+            response.put("gameId", gameManager.getGameId());
+            response.put("playerId", player.getId());
+
+            response.put("requestCount",
+                    String.valueOf(rematchRequests.size()));
+
+            response.put("started", "false");
+
+            response.put("message",
+                    "상대방의 재도전 동의를 기다리고 있습니다.");
+
+            broadcast(response);
+        }
+    }
+    
+    /**
+     * 기존 클라이언트 연결을 유지하면서
+     * 새로운 경기를 생성한다.
+     *
+     * 기존 플레이어 ID를 유지하고,
+     * 새로운 Player 객체와 보드를 생성한다.
+     */
+    private void resetForRematch() {
+
+        String previousGameId = gameManager.getGameId();
+
+        // 기존 플레이어 등록 순서 유지
+        List<ClientHandler> orderedClients =
+                new ArrayList<>(players.keySet());
+
+        orderedClients.sort((a, b) ->
+                players.get(a).getId().compareTo(
+                        players.get(b).getId()));
+
+        // 기존 경기 데이터 초기화
+        gameManager.initializeGame();
+
+        players.clear();
+        rematchRequests.clear();
+
+        // 기존 연결을 유지한 채 플레이어 재등록
+        for (ClientHandler client : orderedClients) {
+
+            Player player = gameManager.registerPlayer();
+
+            // 정상적인 초기화에서는 발생하지 않아야 함
+            if (player == null) {
+
+                resetPending = true;
+
+                for (ClientHandler connected : clients) {
+                    connected.close();
+                }
+
+                return;
+            }
+
+            players.put(client, player);
+        }
+
+        Message response =
+                new Message(MessageType.REMATCH_RESULT);
+
+        response.put("success", "true");
+        response.put("started", "true");
+        response.put("previousGameId", previousGameId);
+        response.put("gameId", gameManager.getGameId());
+        response.put("message", "새로운 경기가 생성되었습니다.");
+
+        broadcast(response);
+
+        // 초기화된 게임 상태 및 보드 전달
+        broadcastGameState();
+        sendBoardUpdates();
+
+        System.out.println("재도전 경기 생성 완료");
+
+        System.out.println("새로운 경기 ID: "
+                + gameManager.getGameId());
+    }
+    
+    /**
+     * 클라이언트의 이모지 전송 요청을 처리한다.
+     *
+     * 게임이 진행 중인 경우에만 이모지를 전송할 수 있으며,
+     * 허용된 스티커 유형을 확인한 후 상대방에게 전달한다.
+     *
+     * @param client 이모지를 전송한 클라이언트
+     * @param message 이모지 정보가 포함된 메시지
+     * @throws IOException 메시지 전송 중 오류 발생 시
+     */
+    public synchronized void sendEmoji(
+            ClientHandler client, Message message)
+            throws IOException {
+
+        Player player = players.get(client);
+
+        // 플레이어 등록 및 게임 상태 확인
+        if (player == null || resetPending
+                || players.size() != 2
+                || gameManager.getGameState()
+                        != GameState.PLAYING) {
+
+            Message error =
+                    new Message(MessageType.ERROR);
+
+            error.put("message",
+                    "현재 이모지를 전송할 수 없는 상태입니다.");
+
+            client.sendMessage(error);
+            return;
+        }
+
+        String emoji = message.get("emoji");
+
+        // 기존 GUI에서 사용하는 스티커 유형 검증
+        if (emoji == null
+                || !(emoji.equals("LOSER")
+                || emoji.equals("COOL")
+                || emoji.equals("SHOCK")
+                || emoji.equals("ANGRY")
+                || emoji.equals("CRY")
+                || emoji.equals("GG"))) {
+
+            Message error =
+                    new Message(MessageType.ERROR);
+
+            error.put("message",
+                    "지원하지 않는 이모지입니다.");
+
+            client.sendMessage(error);
+            return;
+        }
+
+        // 송신자를 포함한 모든 플레이어에게 전달할 메시지 생성
+        Message response =
+                new Message(MessageType.EMOJI);
+
+        response.put("gameId", gameManager.getGameId());
+        response.put("playerId", player.getId());
+        response.put("emoji", emoji);
+
+        // 송신자를 포함한 양쪽 플레이어에게 이모지 전달
+        broadcast(response);
+
+        System.out.println("이모지 전송: "
+                + player.getId() + " / " + emoji);
     }
 }
