@@ -79,6 +79,15 @@ public class GameManager {
     public void initializeGame() {
         setupController.initializeGame();
     }
+    
+    /**
+     * 게임 시작 전 경기 취소 요청을 처리한다.
+     * Handles a request to cancel the game before battle.
+     */
+    public boolean cancelGame() {
+
+        return setupController.cancelGame();
+    }
 
     /**
      * 모든 함선이 배치된 경우에만 준비 완료 처리한다.
@@ -86,6 +95,33 @@ public class GameManager {
      */
     public boolean setPlayerReady(String playerId) {
         return setupController.setPlayerReady(playerId);
+    }
+    
+    /**
+     * 컴퓨터의 함선을 자동 배치하고 준비 상태로 변경한다.
+     * Automatically prepares the bot's fleet.
+     */
+    public boolean prepareBotFleet() {
+
+        return setupController.prepareBotFleet();
+    }
+
+    /**
+     * 플레이어의 준비 상태를 조회한다.
+     * Returns the player's ready status.
+     */
+    public boolean isPlayerReady(String playerId) {
+
+        return setupController.isPlayerReady(playerId);
+    }
+
+    /**
+     * 게임 시작 가능 여부를 확인한다.
+     * Checks whether the game can start.
+     */
+    public boolean canStartGame() {
+
+        return setupController.canStartGame();
     }
 
     /**
@@ -245,5 +281,47 @@ public class GameManager {
      */
     public BoardView getOpponentBoardView(String playerId) {
         return battleController.getOpponentBoardView(playerId);
+    }
+    
+    /**
+     * 전체 공격 횟수 조회 / Returns total shots
+     */
+    public int getTotalShots(String playerId) {
+
+        return battleController.getTotalShots(playerId);
+    }
+
+    /**
+     * 명중 횟수 조회 / Returns successful hits
+     */
+    public int getHitShots(String playerId) {
+
+        return battleController.getHitShots(playerId);
+    }
+
+    /**
+     * 명중률 조회 / Returns hit accuracy
+     */
+    public double getHitAccuracy(String playerId) {
+
+        return battleController.getHitAccuracy(playerId);
+    }
+
+    /**
+     * 전체 생존 함선 수 조회 / Returns surviving ship count
+     */
+    public int getRemainingShipCount(String playerId) {
+
+        return battleController.getRemainingShipCount(playerId);
+    }
+
+    /**
+     * 종류별 생존 함선 수 조회 / Returns surviving ships by type
+     */
+    public int getRemainingShipCount(String playerId,
+                                     ShipType type) {
+
+        return battleController.getRemainingShipCount(
+            playerId, type);
     }
 }

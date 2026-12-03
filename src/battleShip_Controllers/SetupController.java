@@ -4,6 +4,7 @@ import battleShip.Player;
 import battleShip_Enums.GameState;
 import java.util.Random;
 import battleShip_DTOs.DiceResult;
+import battleShip_Enums.GameMode;
 
 /**
  * 플레이어 등록, 준비 상태 및 게임 시작을 관리한다.
@@ -58,9 +59,67 @@ public class SetupController {
     public void initializeGame() {
         context.reset();
     }
+    
+    /**
+     * 게임 시작 전 현재 경기를 취소한다.
+     * Cancels the current game before the battle starts.
+     *
+     * @return 취소 성공 여부 / Whether cancellation succeeded
+     */
+    public boolean cancelGame() {
+
+        // 함선 배치 단계에서만 허용 / Allow only during placement
+        if (context.gameState != GameState.PLACING) {
+            return false;
+        }
+
+        // 기존 세션 초기화 기능 재사용 / Reuse session reset
+        initializeGame();
+
+        return true;
+    }
 
     // ===== 준비 및 시작 / Readiness and Start =====
 
+    /**
+     * 컴퓨터의 함선을 자동 배치하고 준비 상태로 변경한다.
+     * Automatically places the bot's fleet and marks it as ready.
+     *
+     * @return 준비 성공 여부 / Whether the bot is ready
+     */
+    public boolean prepareBotFleet() {
+
+        // PvE 모드 및 배치 단계 검사 / Validate mode and phase
+        if (context.getGameMode() != GameMode.PVE
+                || context.gameState != GameState.PLACING) {
+            return false;
+        }
+
+        // 컴퓨터 플레이어 확인 / Find the bot player
+        String botId = context.getBotPlayerId();
+        Player bot = context.findPlayer(botId);
+
+        if (bot == null) {
+            return false;
+        }
+
+        // 이미 준비된 경우 기존 상태 유지 / Preserve ready state
+        if (bot.isReady()) {
+            return bot.getBoard().allShipsPlaced();
+        }
+
+        // 함선이 부족하면 전체 랜덤 배치 / Randomly place incomplete fleet
+        if (!bot.getBoard().allShipsPlaced()) {
+
+            if (bot.getBoard().randomPlaceAllShips() == null) {
+                return false;
+            }
+        }
+
+        // 기존 Ready 처리 재사용 / Reuse existing Ready logic
+        return setPlayerReady(botId);
+    }
+    
     /**
      * 모든 함선이 배치된 경우에만 준비 완료 처리한다.
      * Marks a player as ready only after all ships are placed.
@@ -82,6 +141,45 @@ public class SetupController {
 
         return true;
     }
+    
+    /**
+     * 특정 플레이어의 준비 상태를 조회한다.
+     * Checks whether a specific player is ready.
+     */
+    public boolean isPlayerReady(String playerId) {
+
+        Player player = context.findPlayer(playerId);
+
+        if (player == null) {
+            return false;
+        }
+
+        return player.isReady();
+    }
+    
+    /**
+     * 게임을 시작할 수 있는 상태인지 확인한다.
+     * Checks whether the game can be started.
+     */
+    public boolean canStartGame() {
+
+        // 게임 상태 및 플레이어 수 검사 / Validate state and player count
+        if (context.gameState != GameState.PLACING
+                || context.players.size() != 2) {
+            return false;
+        }
+
+        // 두 플레이어의 준비 상태 검사 / Check both players
+        for (Player player : context.players) {
+
+            if (!player.isReady()
+                    || !player.getBoard().allShipsPlaced()) {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     /**
      * 두 플레이어의 준비 상태와 함선 배치를 확인한 후 시작한다.
@@ -89,10 +187,9 @@ public class SetupController {
      */
     public void startGame() {
 
-        if (context.gameState != GameState.PLACING ||
-            context.players.size() != 2) {
-            return;
-        }
+    	if (!canStartGame()) {
+    	    return;
+    	}
 
         for (Player player : context.players) {
             if (!player.isReady() ||
