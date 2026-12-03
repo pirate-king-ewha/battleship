@@ -23,3 +23,24 @@
 hs_err_pid*
 replay_pid*
 /build/
+
+# Security - Private keys and certificates
+*.p12
+*.pfx
+*.jks
+*.key
+*.pem
+
+# Security - Environment variables
+.env
+.env.*
+!.env.example
+
+# Local IDE configuration
+*.launch
+
+# Local deployment files
+/package-input/
+/release/
+/logs/
+*.log

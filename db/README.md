@@ -1,31 +1,62 @@
-# 경기 결과 저장·조회
+# DB 준비 및 운영
 
-## Eclipse에서 실행
+MariaDB 기반 서버 중심 데이터 저장 구조이다. DB 연결은 서버에서 수행하며 클라이언트는 소켓을 이용한다.
 
-1. 이 저장소의 Java 21 프로젝트에 src/battleShip_DB 폴더를 같은 경로로 복사한다. 프로젝트를 선택하고 F5를 눌러 새 파일을 표시한다.
-2. 개발 DB를 처음 준비하는 팀원은 HeidiSQL에서 db/schema.sql을 실행한다. 이미 game_results를 만든 경우 SHOW CREATE TABLE battleship_dev.game_results; 결과를 schema.sql과 비교한다. 기존 테이블 구조는 이 스크립트로 갱신되지 않는다.
-3. [MariaDB Connector/J](https://mariadb.com/downloads/connectors/connectors-data-access/java8-connector)에서 3.x 드라이버 JAR를 내려받는다. Eclipse에서 Run → Run Configurations → Java Application에 새 실행 설정을 만들고 Project에 battleship, Main class에 battleShip_DB.DatabaseDemo를 지정한다.
-4. 해당 실행 설정의 Dependencies (또는 Classpath) 탭에서 Classpath Entries 또는 User Entries를 선택하고 Add External JARs로 드라이버를 추가한다.
-5. Environment 탭의 Add로 아래 세 값을 입력하고 Apply를 누른다. 각자 HeidiSQL에서 접속하는 개발 서버의 값을 사용한다.
+## 초기 설정
 
-| Name | Value 예시 또는 입력 방법 |
-| --- | --- |
-| BATTLESHIP_DB_URL | jdbc:mariadb://localhost:3306/battleship_dev (개발 서버 주소와 포트로 변경) |
-| BATTLESHIP_DB_USER | HeidiSQL에 접속하는 계정 |
-| BATTLESHIP_DB_PASSWORD | 해당 계정의 비밀번호 |
+서버 PC의 MariaDB 서비스를 실행하고 HeidiSQL 또는 SQL 클라이언트에서 관리자 계정으로 `db/schema.sql`을 실행한다. `CREATE TABLE IF NOT EXISTS`는 기존 테이블을 변경하지 않으므로 기존 DB는 백업 후 스키마를 비교한다.
 
-6. Run을 누르면 콘솔에 연결 확인 값 1과 최근 경기 목록이 나온다. 빈 테이블이면 목록 제목까지만 나온다.
-7. 샘플 저장은 개발 DB에서 실행한다. Arguments 탭의 Program arguments에 sample을 입력하고 실행한다. 실행할 때마다 한 경기가 추가된다. 출력된 경기 ID와 승자 player1, 패자 player2, 180초, 12턴을 확인한다. 이후 sample을 지우고 다시 실행해 같은 기록을 조회한다.
+전용 DB 계정을 로컬 접속 전용으로 생성한다. 다음은 예시이며 비밀번호 자리에는 실제로 사용할 강한 비밀번호를 로컬에서만 입력한다. 이미 계정이 있으면 기존 계정 설정과 권한을 확인한다.
 
-HeidiSQL에서도 방금 출력된 ID로 확인할 수 있다.
+```sql
+CREATE USER 'battleship_server'@'localhost' IDENTIFIED BY 'REPLACE_WITH_PRIVATE_PASSWORD';
+GRANT SELECT, INSERT, UPDATE ON battleship_dev.* TO 'battleship_server'@'localhost';
+```
 
-~~~sql
-SELECT * FROM battleship_dev.game_results
-WHERE game_id = '여기에 콘솔에 나온 경기 ID 입력';
-~~~
+서버의 MariaDB는 loopback에 바인딩하고 방화벽에서 외부 TCP 3306을 차단한다. 스키마 생성에 사용한 관리자 계정을 애플리케이션에 제공하지 않는다.
 
-## 게임 로직과 연결할 메서드
+## 테이블 (schema.sql 기준)
 
-GameResultDao.save(GameResult)는 전달받은 경기 ID를 그대로 저장한다. 같은 ID로 두 번 저장하면 기본 키 제약으로 두 번째 INSERT가 실패하며 기존 행이 유지된다. findRecent(10)은 최근 종료 시각 순으로 최대 10건을 반환한다. DB 연결 실패 등 SQL 오류는 호출부에 SQLException으로 전달한다.
+| 테이블 | 컬럼 | 설명 |
+| --- | --- | --- |
+| users | user_id | 계정 ID, PK, ASCII 대소문자 구분 |
+| users | salt | 16바이트 비밀번호 salt |
+| users | password_hash | 32바이트 비밀번호 해시 |
+| game_results | game_id | UUID 문자열, PK |
+| game_results | winner_id / loser_id | 승자와 패자 식별값 |
+| game_results | duration_seconds | 경기 소요 시간(초) |
+| game_results | total_turns | 전체 턴 수 |
+| game_results | finished_at | 경기 종료 일시, DATETIME(6) |
+| game_accounts | game_id / user_id | 경기와 실제 계정 연결, 복합 PK 및 FK |
 
-실제 게임 종료 시 저장을 호출할 위치와 플레이어 ID·닉네임 정책은 메인 로직 담당자와 협의한다. DatabaseDemo의 UUID는 연습용 경기에서만 생성한다.
+`game_accounts`를 이용해 로그인 계정별 전적을 조회한다. `lan_login_tickets`는 현재 스키마에 포함되지 않는다. 사용자 비밀번호는 PBKDF2 기반 해싱(600,000회 반복)으로 저장한다.
+
+## 서버 환경 변수
+
+| 이름 | 설정 예시 | 적용 대상 |
+| --- | --- | --- |
+| BATTLESHIP_DB_URL | jdbc:mariadb://localhost:3306/battleship_dev | 두 서버 |
+| BATTLESHIP_DB_USER | battleship_server | 두 서버 |
+| BATTLESHIP_DB_PASSWORD | 로컬에서 입력 | 두 서버 |
+| BATTLESHIP_TLS_KEYSTORE | 서버 PC의 server.p12 절대 경로 | AccountServer |
+| BATTLESHIP_TLS_PASSWORD | 키 저장소 비밀번호 | AccountServer |
+
+Eclipse 실행 설정의 Environment 탭 또는 `scripts/start-server.ps1`을 사용한다. Connector/J가 서버의 클래스패스에 있어야 한다.
+
+## TLS 인증서 관리
+
+서버의 PKCS12 키 저장소와 클라이언트에 포함된 `src/battleShip_Network/server.crt`는 동일한 인증서 쌍이어야 한다. 기존 시연 서버의 키 저장소를 안전하게 보존한다. 새 키 저장소를 만들면 공개 인증서도 교체하고 클라이언트를 다시 빌드·배포해야 한다. IP 변경만으로 인증서를 재발급할 필요는 없지만 인증서 유효기간을 확인한다.
+
+개인 키, DB/TLS 비밀번호, 실제 회원 데이터 및 DB 덤프는 Git과 클라이언트 배포물에서 제외한다. TLS는 계정 연결에만 적용된다. PVP 계정 ID 검증과 봇 전적 제출에는 별도 신뢰 모델상의 한계가 있어 신뢰할 수 있는 LAN에서 사용한다.
+
+## 전적 확인
+
+```sql
+SELECT * FROM game_results ORDER BY finished_at DESC LIMIT 10;
+SELECT r.* FROM game_results r
+JOIN game_accounts a ON a.game_id = r.game_id
+WHERE a.user_id = 'TEST_ACCOUNT'
+ORDER BY r.finished_at DESC;
+```
+
+봇 대전은 AccountServer, PVP는 GameServer에서 저장한다. 정상 종료와 항복 후 저장 및 재대전을 확인한다. 중간 연결 끊김을 정상 승패로 저장하는 정책은 별도로 검토해야 한다.
