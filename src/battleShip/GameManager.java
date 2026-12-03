@@ -87,6 +87,33 @@ public class GameManager {
     public boolean setPlayerReady(String playerId) {
         return setupController.setPlayerReady(playerId);
     }
+    
+    /**
+     * 컴퓨터의 함선을 자동 배치하고 준비 상태로 변경한다.
+     * Automatically prepares the bot's fleet.
+     */
+    public boolean prepareBotFleet() {
+
+        return setupController.prepareBotFleet();
+    }
+
+    /**
+     * 플레이어의 준비 상태를 조회한다.
+     * Returns the player's ready status.
+     */
+    public boolean isPlayerReady(String playerId) {
+
+        return setupController.isPlayerReady(playerId);
+    }
+
+    /**
+     * 게임 시작 가능 여부를 확인한다.
+     * Checks whether the game can start.
+     */
+    public boolean canStartGame() {
+
+        return setupController.canStartGame();
+    }
 
     /**
      * 두 플레이어가 모두 준비되면 게임을 시작한다.
