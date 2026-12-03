@@ -198,7 +198,26 @@ public class NetworkTest {
 
 					case "3":
 
-						client.registerPlayer();
+						System.out.print("계정 ID: ");
+                        String id = scanner.nextLine();
+                        java.io.Console console = System.console();
+                        char[] password;
+                        if (console != null) {
+                            password = console.readPassword("비밀번호: ");
+                        } else {
+                            javax.swing.JPasswordField field = new javax.swing.JPasswordField();
+                            if (javax.swing.JOptionPane.showConfirmDialog(null, field, "비밀번호",
+                                    javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION) break;
+                            password = field.getPassword();
+                        }
+                        if (password == null) break;
+                        try {
+                            client.registerPlayer(new battleShip_DB.UserDao().issueLanTicket(id, password));
+                        } catch (java.sql.SQLException | IllegalArgumentException | IllegalStateException e) {
+                            System.out.println("계정 등록 실패: " + e.getMessage());
+                        } finally {
+                            java.util.Arrays.fill(password, '\0');
+                        }
 
 						break;
 

@@ -53,6 +53,8 @@ public class GameServer {
     /** 클라이언트와 등록된 플레이어의 연결 정보 */
     private final Map<ClientHandler, Player> players = new HashMap<>();
 
+    private final Map<ClientHandler, String> accounts = new HashMap<>();
+
     /** 기존 경기의 연결 종료 처리 여부 */
     private boolean resetPending = false;
     
@@ -115,6 +117,7 @@ public class GameServer {
             ClientHandler client) {
 
         clients.remove(client);
+        accounts.remove(client);
 
         // 기존 재도전 요청 제거
         rematchRequests.remove(client);
@@ -197,7 +200,7 @@ public class GameServer {
      * @throws IOException 등록 결과 전송 중 오류 발생 시
      */
     public synchronized void registerPlayer(
-            ClientHandler client) throws IOException {
+            ClientHandler client, String ticket) throws IOException {
 
         Message response = new Message(MessageType.REGISTER_RESULT);
 
@@ -217,6 +220,19 @@ public class GameServer {
         // 등록되지 않은 클라이언트만 신규 등록
         if (isNewPlayer) {
 
+            String account;
+            try {
+                account = new battleShip_DB.UserDao().consumeLanTicket(ticket);
+            } catch (java.sql.SQLException | IllegalStateException e) {
+                account = null;
+                System.err.println("계정 확인 실패: " + e.getMessage());
+            }
+            if (account == null || accounts.containsValue(account)) {
+                response.put("success", "false");
+                response.put("message", "다시 로그인하거나 다른 계정을 사용하세요.");
+                client.sendMessage(response);
+                return;
+            }
             player = gameManager.registerPlayer();
 
             if (player == null) {
@@ -228,6 +244,7 @@ public class GameServer {
                 return;
             }
 
+            accounts.put(client, account);
             players.put(client, player);
         }
 
@@ -675,6 +692,23 @@ public class GameServer {
                 new Message(MessageType.GAME_OVER);
 
         message.put("gameId", result.getGameId());
+        String winner = null;
+        String loser = null;
+        for (Map.Entry<ClientHandler, Player> entry : players.entrySet()) {
+            String slot = entry.getValue().getId();
+            if (slot.equals(result.getWinnerId())) winner = accounts.get(entry.getKey());
+            if (slot.equals(result.getLoserId())) loser = accounts.get(entry.getKey());
+        }
+        boolean saved = false;
+        if (winner != null && loser != null) {
+            try {
+                new battleShip_DB.GameResultDao().saveNetworkMatch(result, winner, loser);
+                saved = true;
+            } catch (java.sql.SQLException | IllegalStateException e) {
+                System.err.println("전적 저장 실패 " + result.getGameId() + ": " + e.getMessage());
+            }
+        }
+        message.put("historySaved", Boolean.toString(saved));
         message.put("winnerId", result.getWinnerId());
         message.put("loserId", result.getLoserId());
 

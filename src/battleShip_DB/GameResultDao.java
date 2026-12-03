@@ -22,19 +22,37 @@ public class GameResultDao {
         boolean won = localSlot.equals(result.getWinnerId());
         GameResult recorded = new GameResult(result.getGameId(), won ? accountId : "[BOT]",
                 won ? "[BOT]" : accountId, result.getDurationSeconds(), result.getTotalTurns(), result.getFinishedAt());
+        saveForAccounts(recorded, accountId);
+    }
+
+    public void saveNetworkMatch(GameResult result, String winner, String loser) throws SQLException {
+        if (winner.equals(loser)) throw new IllegalArgumentException("두 참가자가 동일합니다.");
+        GameResult recorded = new GameResult(result.getGameId(), winner, loser,
+                result.getDurationSeconds(), result.getTotalTurns(), result.getFinishedAt());
+        saveForAccounts(recorded, winner, loser);
+    }
+
+    private void saveForAccounts(GameResult recorded, String... accounts) throws SQLException {
         try (Connection c = DatabaseConnection.open()) {
             c.setAutoCommit(false);
             try {
                 insert(c, recorded);
                 try (PreparedStatement link = c.prepareStatement("INSERT INTO game_accounts(game_id,user_id) VALUES (?,?)")) {
-                    link.setString(1, result.getGameId());
-                    link.setString(2, accountId);
-                    link.executeUpdate();
+                    link.setString(1, recorded.getGameId());
+                    for (String account : accounts) {
+                        link.setString(2, account);
+                        link.executeUpdate();
+                    }
                 }
                 c.commit();
             } catch (SQLException ex) {
                 c.rollback();
-                if (ex.getErrorCode() == 1062 && alreadyRecorded(c, recorded, accountId)) return;
+                if (ex.getErrorCode() == 1062) {
+                    for (String account : accounts) {
+                        if (!alreadyRecorded(c, recorded, account)) throw ex;
+                    }
+                    return;
+                }
                 throw ex;
             }
         }
@@ -42,7 +60,7 @@ public class GameResultDao {
 
     private boolean alreadyRecorded(Connection c, GameResult result, String accountId) throws SQLException {
         String sql = "SELECT 1 FROM game_results JOIN game_accounts USING(game_id) "
-                + "WHERE game_id=? AND user_id=? AND winner_id=? AND loser_id=?";
+                + "WHERE game_id=? AND user_id=? AND BINARY winner_id=? AND BINARY loser_id=?";
         try (PreparedStatement s = c.prepareStatement(sql)) {
             s.setString(1, result.getGameId());
             s.setString(2, accountId);
