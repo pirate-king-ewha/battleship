@@ -10,6 +10,7 @@ import battleShip_DTOs.GameResult;
 import battleShip_Enums.AttackStatus;
 import battleShip_Enums.ErrorCode;
 import battleShip_Enums.GameState;
+import battleShip_Enums.ShipType;
 
 /**
  * 공격 처리, 턴 관리 및 경기 종료를 담당한다.
@@ -56,6 +57,14 @@ public class BattleController {
 
         AttackResult result =
             defender.getBoard().receiveAttack(target);
+        
+        if (result.getStatus() != AttackStatus.INVALID) {
+
+            // 공격 통계 갱신 / Update attack statistics
+            attacker.recordAttack(result.getStatus());
+
+            // 이하 기존 승패 판단 및 턴 전환 코드 유지
+        }
 
         // 유효한 공격만 게임 진행 상태에 반영한다.
         // Only valid attacks affect game progression.
@@ -214,6 +223,82 @@ public class BattleController {
         }
 
         return opponent.getBoard().getPublicBoardView();
+    }
+    
+    /**
+     * 플레이어의 전체 공격 횟수를 조회한다.
+     * Returns the player's total shots.
+     */
+    public int getTotalShots(String playerId) {
+
+        Player player = context.findPlayer(playerId);
+
+        if (player == null) {
+            return -1;
+        }
+
+        return player.getTotalShots();
+    }
+
+    /**
+     * 플레이어의 명중 횟수를 조회한다.
+     * Returns the player's successful hits.
+     */
+    public int getHitShots(String playerId) {
+
+        Player player = context.findPlayer(playerId);
+
+        if (player == null) {
+            return -1;
+        }
+
+        return player.getHitShots();
+    }
+
+    /**
+     * 플레이어의 명중률을 조회한다.
+     * Returns the player's hit accuracy.
+     */
+    public double getHitAccuracy(String playerId) {
+
+        Player player = context.findPlayer(playerId);
+
+        if (player == null) {
+            return -1.0;
+        }
+
+        return player.getHitAccuracy();
+    }
+
+    /**
+     * 플레이어의 전체 생존 함선 수를 조회한다.
+     * Returns the player's total surviving ships.
+     */
+    public int getRemainingShipCount(String playerId) {
+
+        Player player = context.findPlayer(playerId);
+
+        if (player == null) {
+            return -1;
+        }
+
+        return player.getBoard().getRemainingShipCount();
+    }
+
+    /**
+     * 플레이어의 종류별 생존 함선 수를 조회한다.
+     * Returns the player's surviving ships by type.
+     */
+    public int getRemainingShipCount(String playerId,
+                                     ShipType type) {
+
+        Player player = context.findPlayer(playerId);
+
+        if (player == null || type == null) {
+            return -1;
+        }
+
+        return player.getBoard().getRemainingShipCount(type);
     }
     
 }

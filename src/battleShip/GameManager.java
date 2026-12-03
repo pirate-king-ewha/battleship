@@ -273,4 +273,46 @@ public class GameManager {
     public BoardView getOpponentBoardView(String playerId) {
         return battleController.getOpponentBoardView(playerId);
     }
+    
+    /**
+     * 전체 공격 횟수 조회 / Returns total shots
+     */
+    public int getTotalShots(String playerId) {
+
+        return battleController.getTotalShots(playerId);
+    }
+
+    /**
+     * 명중 횟수 조회 / Returns successful hits
+     */
+    public int getHitShots(String playerId) {
+
+        return battleController.getHitShots(playerId);
+    }
+
+    /**
+     * 명중률 조회 / Returns hit accuracy
+     */
+    public double getHitAccuracy(String playerId) {
+
+        return battleController.getHitAccuracy(playerId);
+    }
+
+    /**
+     * 전체 생존 함선 수 조회 / Returns surviving ship count
+     */
+    public int getRemainingShipCount(String playerId) {
+
+        return battleController.getRemainingShipCount(playerId);
+    }
+
+    /**
+     * 종류별 생존 함선 수 조회 / Returns surviving ships by type
+     */
+    public int getRemainingShipCount(String playerId,
+                                     ShipType type) {
+
+        return battleController.getRemainingShipCount(
+            playerId, type);
+    }
 }
